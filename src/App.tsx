@@ -3,6 +3,7 @@ import { CheckCircle2, ShieldAlert, Wrench } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel';
 import { BottomNav } from './components/earnmoney/BottomNav';
 import { ForceJoinGate } from './components/earnmoney/ForceJoinGate';
+import { HomeInterstitialAd } from './components/earnmoney/HomeInterstitialAd';
 import { HomeView } from './components/earnmoney/HomeView';
 import { Modals } from './components/earnmoney/Modals';
 import { ReferView } from './components/earnmoney/ReferView';
@@ -38,6 +39,8 @@ const EarnMoneyApp: React.FC = () => {
   const [activeTab, setActiveTab] = useState<EarnMoneyTab>('home');
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [activeAdSlotId, setActiveAdSlotId] = useState<number>(1);
+  const [showHomeInterstitial, setShowHomeInterstitial] = useState(false);
+  const [homeAdTriggerCount, setHomeAdTriggerCount] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [scrollHistoryQueued, setScrollHistoryQueued] = useState(false);
 
@@ -156,6 +159,12 @@ const EarnMoneyApp: React.FC = () => {
   }, [activeTab, scrollHistoryQueued]);
 
   const handleNavigateTab = (tab: EarnMoneyTab, scrollToHistory = false) => {
+    if (tab === 'home') {
+      // Every Home click shows a full-screen Interstitial Ad first (no limit, no cooldown)
+      setHomeAdTriggerCount((prev) => prev + 1);
+      setShowHomeInterstitial(true);
+      return;
+    }
     setActiveTab(tab);
     void syncFromServer();
     if (tab === 'withdraw' && scrollToHistory) {
@@ -163,6 +172,13 @@ const EarnMoneyApp: React.FC = () => {
     } else {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+  };
+
+  const handleCloseHomeInterstitial = () => {
+    setShowHomeInterstitial(false);
+    setActiveTab('home');
+    void syncFromServer();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenModal = (modal: ModalType, slotId?: number) => {
@@ -177,9 +193,17 @@ const EarnMoneyApp: React.FC = () => {
     setActiveModal(modal);
   };
 
-  const handleClaimAdSlot = (mode: 'view' | 'click' = 'view', slotId?: number) => {
+  const handleClaimAdSlot = (
+    mode: 'view' | 'click' = 'view',
+    slotId?: number,
+    sessionProof?: { sessionId: string; adSessionToken: string }
+  ) => {
     if (!config.premiumAdsEnabled || config.premiumAdsBudget <= 0) {
       notify('Premium Ads Slot Empty');
+      return;
+    }
+    if (!sessionProof?.sessionId || !sessionProof?.adSessionToken) {
+      notify('Ad failed to load. Disable AdBlock/DNS to earn');
       return;
     }
     const dailyLimit = Math.max(
@@ -211,6 +235,8 @@ const EarnMoneyApp: React.FC = () => {
         mode,
         slotId: targetSlot,
         isTg: tgUser.isTelegramUser,
+        sessionId: sessionProof.sessionId,
+        adSessionToken: sessionProof.adSessionToken,
       }),
     })
       .then(async (res) => {
@@ -602,6 +628,7 @@ const EarnMoneyApp: React.FC = () => {
       <Modals
         activeModal={activeModal}
         activeSlotId={activeAdSlotId}
+        isTelegramUser={tgUser.isTelegramUser}
         state={state}
         config={config}
         onClose={() => setActiveModal(null)}
@@ -611,6 +638,13 @@ const EarnMoneyApp: React.FC = () => {
         onNavigateTab={handleNavigateTab}
         onOpenModal={handleOpenModal}
         onNotify={notify}
+      />
+
+      <HomeInterstitialAd
+        open={showHomeInterstitial}
+        triggerCount={homeAdTriggerCount}
+        config={config}
+        onCloseToHome={handleCloseHomeInterstitial}
       />
 
       <BottomNav activeTab={activeTab} onSelectTab={handleNavigateTab} />

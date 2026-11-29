@@ -146,3 +146,18 @@ export interface DatabaseConnectionStatus {
   error?: string;
 }
 
+export interface AdSessionStartResponse {
+  sessionId: string;
+  adSessionToken: string;
+  minWatchSeconds: number;
+}
+
+export interface AdCheckReport {
+  blocked: boolean;
+  adBlockDetected: boolean;
+  dnsBlocked: boolean;
+  vpnDetected: boolean;
+  reason?: string;
+}
+
+

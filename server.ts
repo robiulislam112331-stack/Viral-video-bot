@@ -1350,12 +1350,83 @@ async function startServer() {
     res.json({ ok: true, state: syncUserWithConfig(earnMoneyUsers[uid]) });
   });
 
-  app.post('/api/earnmoney/ad-claim', async (req, res) => {
+  const AD_MIN_VIEW_SECONDS = 15;
+  const AD_MIN_VIEW_MS = 14500;
+  const AD_MIN_CLICK_MS = 1200;
+  const AD_SESSION_TTL_MS = 15 * 60 * 1000;
+  const AD_BLOCK_ERROR_MSG = 'Ad failed to load. Disable AdBlock/DNS to earn';
+
+  interface ServerAdWatchSession {
+    sessionId: string;
+    uid: string;
+    slotId: number;
+    mode: 'view' | 'click';
+    createdAt: number;
+    expiresAt: number;
+    loadedAt: number | null;
+    impressionAt: number | null;
+    sdkProvider?: string;
+    cancelled: boolean;
+    consumed: boolean;
+  }
+
+  const adWatchSessions = new Map<string, ServerAdWatchSession>();
+
+  function issueAdSessionToken(
+    sessionId: string,
+    uid: string,
+    slotId: number,
+    mode: 'view' | 'click',
+    expiresAt: number
+  ): string {
+    const payload = `${sessionId}.${uid}.${slotId}.${mode}.${expiresAt}`;
+    return crypto.createHmac('sha256', SERVER_SIGNING_SECRET).update(payload).digest('hex');
+  }
+
+  function verifyAdSessionToken(token: string, session: ServerAdWatchSession): boolean {
+    if (!token || typeof token !== 'string') return false;
+    const expected = issueAdSessionToken(
+      session.sessionId,
+      session.uid,
+      session.slotId,
+      session.mode,
+      session.expiresAt
+    );
+    const a = Buffer.from(token, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+
+  function detectBlockerOrVpnFromRequest(
+    req: Request,
+    body: Record<string, unknown>
+  ): string | null {
+    if (body?.adBlockDetected === true || body?.dnsBlocked === true || body?.vpnDetected === true) {
+      return AD_BLOCK_ERROR_MSG;
+    }
+    const cfCountry = String(req.headers['cf-ipcountry'] || '').trim().toUpperCase();
+    if (cfCountry === 'T1' || Boolean(req.headers['x-tor-exit']) || Boolean(req.headers['x-vpn-provider'])) {
+      return AD_BLOCK_ERROR_MSG;
+    }
+    return null;
+  }
+
+  function cleanupExpiredAdSessions(now: number): void {
+    for (const [id, sess] of adWatchSessions.entries()) {
+      if (sess.expiresAt < now || (sess.consumed && now - sess.createdAt > 120000)) {
+        adWatchSessions.delete(id);
+      }
+    }
+  }
+
+  app.post('/api/earnmoney/ad-session/start', async (req, res) => {
     await refreshEarnMoneyStoreFromDatabase();
-    const rawUid = typeof req.body?.uid === 'string' ? req.body.uid.trim() : '';
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawUid = typeof body.uid === 'string' ? body.uid.trim() : '';
     const uid = rawUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-    const mode = req.body?.mode === 'click' ? 'click' : 'view';
-    const isTg = Boolean(req.body?.isTg);
+    const mode: 'view' | 'click' = body.mode === 'click' ? 'click' : 'view';
+    const isTg = Boolean(body.isTg);
+
     if (!uid) {
       res.status(400).json({ error: 'Valid uid is required.' });
       return;
@@ -1365,6 +1436,185 @@ async function startServer() {
         error: earnMoneyConfig.maintenanceMessage,
         maintenanceMode: true,
       });
+      return;
+    }
+
+    const blockerError = detectBlockerOrVpnFromRequest(req, body);
+    if (blockerError) {
+      res.status(403).json({ error: blockerError });
+      return;
+    }
+
+    let user = earnMoneyUsers[uid];
+    if (!user) {
+      if (!isTg) {
+        res.status(400).json({ error: 'Please press /start in @moneyxearnbot to activate your account.' });
+        return;
+      }
+      user = createZeroEarnMoneyUser(uid, `User ${uid}`, `/api/telegram/avatar/${uid}`, {
+        isTelegramUser: true,
+      });
+      earnMoneyUsers[uid] = user;
+    }
+    if (user.isBlocked) {
+      res.status(403).json({ error: 'Your account has been blocked by admin.' });
+      return;
+    }
+    if (!earnMoneyConfig.premiumAdsEnabled || earnMoneyConfig.premiumAdsBudget <= 0) {
+      res.status(400).json({ error: 'Premium Ads Slot Empty' });
+      return;
+    }
+
+    const dailyLimit = Math.max(
+      1,
+      Number(earnMoneyConfig.dailyAdsLimitPerUser) || DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser
+    );
+    const requestedSlotRaw = Number(body.slotId);
+    const defaultNextSlot = Math.min(dailyLimit, (user.dailyAdsCompleted || 0) + 1);
+    const slotId =
+      Number.isInteger(requestedSlotRaw) && requestedSlotRaw >= 1 && requestedSlotRaw <= dailyLimit
+        ? requestedSlotRaw
+        : defaultNextSlot;
+
+    const existingClaim = adSlotClaimsList.find(
+      (r) => r.user_id === uid && r.slot_id === slotId
+    );
+    if (mode === 'view') {
+      if (existingClaim?.view_reward_claimed) {
+        res.status(400).json({ error: `View reward already claimed for Slot #${slotId}.` });
+        return;
+      }
+      if (user.dailyAdsCompleted >= dailyLimit) {
+        res.status(400).json({ error: `Daily ${dailyLimit} ad slots already completed.` });
+        return;
+      }
+    } else if (existingClaim?.click_bonus_claimed) {
+      res.status(400).json({ error: `Ad click bonus already claimed for Slot #${slotId}.` });
+      return;
+    }
+
+    const now = Date.now();
+    cleanupExpiredAdSessions(now);
+
+    const sessionId = `ads_${crypto.randomBytes(12).toString('hex')}`;
+    const expiresAt = now + AD_SESSION_TTL_MS;
+    const session: ServerAdWatchSession = {
+      sessionId,
+      uid,
+      slotId,
+      mode,
+      createdAt: now,
+      expiresAt,
+      loadedAt: null,
+      impressionAt: null,
+      cancelled: false,
+      consumed: false,
+    };
+    adWatchSessions.set(sessionId, session);
+
+    const adSessionToken = issueAdSessionToken(sessionId, uid, slotId, mode, expiresAt);
+    res.json({
+      sessionId,
+      adSessionToken,
+      minWatchSeconds: AD_MIN_VIEW_SECONDS,
+    });
+  });
+
+  app.post('/api/earnmoney/ad-session/impression', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawUid = typeof body.uid === 'string' ? body.uid.trim() : '';
+    const uid = rawUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+    const adSessionToken =
+      typeof body.adSessionToken === 'string' ? body.adSessionToken.trim() : '';
+    const adLoaded = body.adLoaded === true;
+    const adImpression = body.adImpression === true;
+    const sdkProvider =
+      typeof body.sdkProvider === 'string' ? body.sdkProvider.slice(0, 40) : 'Monetag';
+
+    const blockerError = detectBlockerOrVpnFromRequest(req, body);
+    if (blockerError) {
+      if (sessionId && adWatchSessions.has(sessionId)) {
+        const s = adWatchSessions.get(sessionId)!;
+        if (s.uid === uid && verifyAdSessionToken(adSessionToken, s)) {
+          s.cancelled = true;
+        }
+      }
+      res.status(403).json({ error: blockerError });
+      return;
+    }
+
+    const session = adWatchSessions.get(sessionId);
+    if (
+      !session ||
+      session.uid !== uid ||
+      !verifyAdSessionToken(adSessionToken, session) ||
+      session.cancelled ||
+      session.consumed ||
+      Date.now() > session.expiresAt
+    ) {
+      res.status(403).json({ error: 'Invalid or expired ad verification session.' });
+      return;
+    }
+
+    if (!adLoaded || !adImpression) {
+      session.cancelled = true;
+      res.status(400).json({ error: AD_BLOCK_ERROR_MSG });
+      return;
+    }
+
+    const now = Date.now();
+    if (session.loadedAt === null) session.loadedAt = now;
+    if (session.impressionAt === null) session.impressionAt = now;
+    session.sdkProvider = sdkProvider;
+
+    res.json({
+      ok: true,
+      impressionAt: session.impressionAt,
+    });
+  });
+
+  app.post('/api/earnmoney/ad-session/cancel', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawUid = typeof body.uid === 'string' ? body.uid.trim() : '';
+    const uid = rawUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+    const adSessionToken =
+      typeof body.adSessionToken === 'string' ? body.adSessionToken.trim() : '';
+
+    const session = adWatchSessions.get(sessionId);
+    if (session && session.uid === uid && verifyAdSessionToken(adSessionToken, session)) {
+      session.cancelled = true;
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/earnmoney/ad-claim', async (req, res) => {
+    await refreshEarnMoneyStoreFromDatabase();
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawUid = typeof body.uid === 'string' ? body.uid.trim() : '';
+    const uid = rawUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    const mode = body.mode === 'click' ? 'click' : 'view';
+    const isTg = Boolean(body.isTg);
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+    const adSessionToken =
+      typeof body.adSessionToken === 'string' ? body.adSessionToken.trim() : '';
+
+    if (!uid) {
+      res.status(400).json({ error: 'Valid uid is required.' });
+      return;
+    }
+    if (isMaintenanceBlockedForUser(uid)) {
+      res.status(503).json({
+        error: earnMoneyConfig.maintenanceMessage,
+        maintenanceMode: true,
+      });
+      return;
+    }
+
+    const blockerError = detectBlockerOrVpnFromRequest(req, body);
+    if (blockerError) {
+      res.status(403).json({ error: blockerError });
       return;
     }
 
@@ -1390,12 +1640,55 @@ async function startServer() {
     }
 
     const dailyLimit = Math.max(1, Number(earnMoneyConfig.dailyAdsLimitPerUser) || DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser);
-    const requestedSlotRaw = Number(req.body?.slotId);
+    const requestedSlotRaw = Number(body.slotId);
     const defaultNextSlot = Math.min(dailyLimit, (activeUser.dailyAdsCompleted || 0) + 1);
     const slotId =
       Number.isInteger(requestedSlotRaw) && requestedSlotRaw >= 1 && requestedSlotRaw <= dailyLimit
         ? requestedSlotRaw
         : defaultNextSlot;
+
+    // Server-side verification of ad session & impression timing
+    const session = adWatchSessions.get(sessionId);
+    if (
+      !session ||
+      session.uid !== uid ||
+      session.slotId !== slotId ||
+      session.mode !== mode ||
+      !verifyAdSessionToken(adSessionToken, session)
+    ) {
+      res.status(403).json({ error: AD_BLOCK_ERROR_MSG });
+      return;
+    }
+    if (session.cancelled) {
+      res.status(403).json({ error: 'Ad was closed early or not visible. Reward cancelled.' });
+      return;
+    }
+    if (session.consumed) {
+      res.status(409).json({ error: 'Ad reward session already claimed.' });
+      return;
+    }
+    const now = Date.now();
+    if (now > session.expiresAt) {
+      res.status(403).json({ error: 'Ad session expired. Please watch the ad again.' });
+      return;
+    }
+    if (session.loadedAt === null || session.impressionAt === null) {
+      res.status(403).json({ error: AD_BLOCK_ERROR_MSG });
+      return;
+    }
+
+    const elapsedSinceImpression = now - session.impressionAt;
+    const minRequiredMs = mode === 'click' ? AD_MIN_CLICK_MS : AD_MIN_VIEW_MS;
+    if (elapsedSinceImpression < minRequiredMs) {
+      const remainingSec = Math.ceil((minRequiredMs - elapsedSinceImpression) / 1000);
+      res.status(400).json({
+        error:
+          mode === 'click'
+            ? 'Please complete the ad visit before claiming click bonus.'
+            : `Please watch the full ad (${remainingSec}s remaining on server).`,
+      });
+      return;
+    }
 
     let slotRecord = adSlotClaimsList.find(
       (r) => r.user_id === uid && r.slot_id === slotId
@@ -1440,6 +1733,9 @@ async function startServer() {
       res.status(400).json({ error: 'Premium Ads Slot Empty' });
       return;
     }
+
+    // Consume single-use server ad session atomically before crediting
+    session.consumed = true;
 
     earnMoneyConfig.premiumAdsBudget = Math.max(
       0,
