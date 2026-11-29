@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ShieldAlert, Wrench } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel';
 import { BottomNav } from './components/earnmoney/BottomNav';
@@ -18,6 +18,17 @@ import {
   isReferActivationComplete,
   isTaskCompletedForUser,
 } from './data/defaultEarnMoneyState';
+import {
+  activateReferInFirestore,
+  addCustomTaskInFirestore,
+  claimAdSlotInFirestore,
+  completeTaskInFirestore,
+  ensureUserDocInFirestore,
+  markChannelJoinedInFirestore,
+  submitWithdrawInFirestore,
+  subscribeToAppConfig,
+  subscribeToUserDoc,
+} from './lib/firestoreStore';
 import type {
   BonusTaskItem,
   EarnMoneyConfig,
@@ -33,7 +44,6 @@ const EarnMoneyApp: React.FC = () => {
   const [state, setState] = useState<EarnMoneyState>(() =>
     createInitialEarnMoneyState(tgUser.id, tgUser.name, tgUser.avatarUrl, DEFAULT_EARNMONEY_CONFIG)
   );
-  const [serverIsMaintenanceAdmin, setServerIsMaintenanceAdmin] = useState(false);
   const [enteredApp, setEnteredApp] = useState(false);
 
   const [activeTab, setActiveTab] = useState<EarnMoneyTab>('home');
@@ -46,10 +56,13 @@ const EarnMoneyApp: React.FC = () => {
 
   const historyRef = useRef<HTMLElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const configRef = useRef<EarnMoneyConfig>(config);
+  configRef.current = config;
+  const userEnsuredRef = useRef(false);
 
-  const isMaintenanceAdmin =
-    serverIsMaintenanceAdmin ||
-    Boolean(config.maintenanceAdminId?.trim() && tgUser.id === config.maintenanceAdminId.trim());
+  const isMaintenanceAdmin = Boolean(
+    config.maintenanceAdminId?.trim() && tgUser.id === config.maintenanceAdminId.trim()
+  );
 
   const notify = (msg: string) => {
     setToastMsg(msg);
@@ -61,93 +74,39 @@ const EarnMoneyApp: React.FC = () => {
     }, 2800);
   };
 
-  const syncFromServer = useCallback(async () => {
-    const params = new URLSearchParams({
-      uid: tgUser.id,
-      name: tgUser.name,
-      isTg: tgUser.isTelegramUser ? '1' : '0',
-    });
-    if (tgUser.firstName) params.set('firstName', tgUser.firstName);
-    if (tgUser.lastName) params.set('lastName', tgUser.lastName);
-    if (tgUser.username) params.set('username', tgUser.username);
-    if (tgUser.avatarUrl && tgUser.avatarUrl.startsWith('https://')) {
-      params.set('avatar', tgUser.avatarUrl);
-    }
-    if (tgUser.referrerId) {
-      params.set('ref', tgUser.referrerId);
-    }
-
-    try {
-      const stateRes = await fetch(`/api/earnmoney/state?${params.toString()}`, {
-        cache: 'no-store',
-      });
-      if (!stateRes.ok) return;
-      const data = (await stateRes.json()) as {
-        state?: EarnMoneyState;
-        config?: EarnMoneyConfig;
-        isMaintenanceAdmin?: boolean;
-      };
-      if (typeof data.isMaintenanceAdmin === 'boolean') {
-        setServerIsMaintenanceAdmin(data.isMaintenanceAdmin);
-      }
-      if (data?.config) {
-        setConfig(data.config);
-      }
-      if (data?.state) {
-        const syncedConfig = data.config || DEFAULT_EARNMONEY_CONFIG;
-        const dynamicDailyTotal = Math.max(
-          1,
-          Number(syncedConfig.dailyAdsLimitPerUser) || DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser
-        );
-        const nextMerged: EarnMoneyState = {
-          ...data.state,
-          dailyAdsTotal: dynamicDailyTotal,
-          dailyCeilingUsdt: Number(
-            (dynamicDailyTotal * (Number(syncedConfig.perAdViewReward) || 0)).toFixed(4)
-          ),
-          userId: data.state.userId || tgUser.id,
-          userName: data.state.userName || tgUser.name,
-          userAvatar: data.state.userAvatar || tgUser.avatarUrl,
-        };
-        setState(nextMerged);
-      }
-    } catch {
-      // ignore transient network errors
-    }
-  }, [
-    tgUser.avatarUrl,
-    tgUser.firstName,
-    tgUser.id,
-    tgUser.isTelegramUser,
-    tgUser.lastName,
-    tgUser.name,
-    tgUser.referrerId,
-    tgUser.username,
-  ]);
-
   useEffect(() => {
     document.title = `${config.botName} — USDT BEP20 Mini App`;
   }, [config.botName]);
 
+  // Real-time Firestore listener for Settings, Ads Config, and Active Tasks
   useEffect(() => {
-    void syncFromServer();
+    const unsubConfig = subscribeToAppConfig(false, (nextConfig) => {
+      setConfig(nextConfig);
+    });
+    return () => unsubConfig();
+  }, []);
 
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void syncFromServer();
+  // Ensure user document exists in Firestore users/{telegramId} on app open (creates with balance: 0)
+  // and handles midnight reset ONLY for dailyAdCount / adSlotClaims (balance NEVER resets)
+  useEffect(() => {
+    if (userEnsuredRef.current) return;
+    userEnsuredRef.current = true;
+    void ensureUserDocInFirestore(tgUser, configRef.current);
+  }, [tgUser]);
+
+  // Real-time Firestore onSnapshot listener on users/{telegramId} so balance updates instantly
+  useEffect(() => {
+    const unsubUser = subscribeToUserDoc(tgUser.id, config, (nextUserState) => {
+      if (nextUserState) {
+        setState(nextUserState);
+      } else {
+        setState(
+          createInitialEarnMoneyState(tgUser.id, tgUser.name, tgUser.avatarUrl, config)
+        );
       }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibility);
-    const interval = window.setInterval(() => {
-      void syncFromServer();
-    }, 6000);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.clearInterval(interval);
-    };
-  }, [syncFromServer]);
+    });
+    return () => unsubUser();
+  }, [tgUser.id, tgUser.name, tgUser.avatarUrl, config]);
 
   useEffect(() => {
     if (activeTab === 'withdraw' && scrollHistoryQueued) {
@@ -166,7 +125,6 @@ const EarnMoneyApp: React.FC = () => {
       return;
     }
     setActiveTab(tab);
-    void syncFromServer();
     if (tab === 'withdraw' && scrollToHistory) {
       setScrollHistoryQueued(true);
     } else {
@@ -177,7 +135,6 @@ const EarnMoneyApp: React.FC = () => {
   const handleCloseHomeInterstitial = () => {
     setShowHomeInterstitial(false);
     setActiveTab('home');
-    void syncFromServer();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -185,9 +142,14 @@ const EarnMoneyApp: React.FC = () => {
     if (modal === 'ad_watch') {
       const dailyLimit = Math.max(
         1,
-        Number(config.dailyAdsLimitPerUser) || Number(state.dailyAdsTotal) || DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser
+        Number(config.dailyAdsLimitPerUser) ||
+          Number(state.dailyAdsTotal) ||
+          DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser
       );
-      const nextSlot = Math.min(dailyLimit, Math.max(1, slotId ?? state.nextSlotNumber ?? state.dailyAdsCompleted + 1));
+      const nextSlot = Math.min(
+        dailyLimit,
+        Math.max(1, slotId ?? state.nextSlotNumber ?? state.dailyAdsCompleted + 1)
+      );
       setActiveAdSlotId(nextSlot);
     }
     setActiveModal(modal);
@@ -208,7 +170,9 @@ const EarnMoneyApp: React.FC = () => {
     }
     const dailyLimit = Math.max(
       1,
-      Number(config.dailyAdsLimitPerUser) || Number(state.dailyAdsTotal) || DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser
+      Number(config.dailyAdsLimitPerUser) ||
+        Number(state.dailyAdsTotal) ||
+        DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser
     );
     const targetSlot = slotId ?? activeAdSlotId ?? Math.min(dailyLimit, state.dailyAdsCompleted + 1);
     const existingClaim = state.adSlotClaims?.[String(targetSlot)];
@@ -227,45 +191,50 @@ const EarnMoneyApp: React.FC = () => {
       return;
     }
 
-    fetch('/api/earnmoney/ad-claim', {
+    const requestedReward = mode === 'click' ? config.perAdClickReward : config.perAdViewReward;
+    const reward = Number(Math.min(requestedReward, config.premiumAdsBudget).toFixed(4));
+    if (reward <= 0) {
+      notify('Premium Ads Slot Empty');
+      return;
+    }
+
+    // Step 1: Server-side HMAC ad session & elapsed watch duration verification
+    fetch('/api/earnmoney/ad-session/verify-claim', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         uid: state.userId,
         mode,
         slotId: targetSlot,
-        isTg: tgUser.isTelegramUser,
         sessionId: sessionProof.sessionId,
         adSessionToken: sessionProof.adSessionToken,
       }),
     })
       .then(async (res) => {
-        const data = (await res.json()) as {
-          state?: EarnMoneyState;
-          config?: EarnMoneyConfig;
-          reward?: number;
-          error?: string;
-        };
-        if (data.config) {
-          setConfig(data.config);
-        }
-        if (data.state) {
-          setState(data.state);
-        }
-        if (!res.ok) {
-          notify(data.error || 'Unable to claim ad slot.');
+        const data = (await res.json()) as { verified?: boolean; error?: string };
+        if (!res.ok || !data.verified) {
+          notify(data.error || 'Ad failed to load. Disable AdBlock/DNS to earn');
           return;
         }
-        const credited =
-          data.reward ?? (mode === 'click' ? config.perAdClickReward : config.perAdViewReward);
+
+        // Step 2: Persist immediately to Firestore via updateDoc + increment
+        await claimAdSlotInFirestore({
+          userId: state.userId,
+          mode,
+          slotId: targetSlot,
+          reward,
+          currentState: state,
+          config,
+        });
+
         notify(
           mode === 'click'
-            ? `+${credited.toFixed(4)} USDT Ad Click Bonus added!`
-            : `+${credited.toFixed(4)} USDT added to your balance!`
+            ? `+${reward.toFixed(4)} USDT Ad Click Bonus added!`
+            : `+${reward.toFixed(4)} USDT added to your balance!`
         );
       })
       .catch(() => {
-        notify('Network error while claiming ad slot.');
+        notify('Unable to verify ad claim. Please try again.');
       });
   };
 
@@ -275,66 +244,31 @@ const EarnMoneyApp: React.FC = () => {
       openExternalTelegramLink(task.url);
     }
 
-    fetch('/api/earnmoney/tasks/complete', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        uid: state.userId,
-        taskId: task.id,
-        isTg: tgUser.isTelegramUser,
-      }),
+    void completeTaskInFirestore({
+      userId: state.userId,
+      task,
+      currentState: state,
+      config,
     })
-      .then(async (res) => {
-        const data = (await res.json()) as {
-          state?: EarnMoneyState;
-          config?: EarnMoneyConfig;
-          error?: string;
-          alreadyCompleted?: boolean;
-        };
-        if (data.config) {
-          setConfig(data.config);
-        }
-        if (data.state) {
-          setState(data.state);
-        }
-        if (!res.ok) {
-          notify(data.error || 'Unable to verify task.');
-          return;
-        }
-        if (!data.alreadyCompleted) {
-          notify(`Verified! +${task.rewardUsdt.toFixed(2)} USDT credited.`);
-        }
+      .then(() => {
+        notify(`Verified! +${task.rewardUsdt.toFixed(2)} USDT credited.`);
       })
       .catch(() => {
-        notify('Network error while verifying task.');
+        notify('Unable to verify task right now.');
       });
   };
 
   const handleAddTask = (taskInput: Omit<BonusTaskItem, 'id' | 'completed'>) => {
-    fetch('/api/earnmoney/tasks/custom', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        uid: state.userId,
-        title: taskInput.title,
-        rewardUsdt: taskInput.rewardUsdt,
-        url: taskInput.url,
-        isTg: tgUser.isTelegramUser,
-      }),
+    void addCustomTaskInFirestore({
+      userId: state.userId,
+      taskInput,
+      currentState: state,
     })
-      .then(async (res) => {
-        const data = (await res.json()) as { state?: EarnMoneyState; error?: string };
-        if (!res.ok) {
-          notify(data.error || 'Could not add task.');
-          return;
-        }
-        if (data.state) {
-          setState(data.state);
-        }
+      .then(() => {
         notify('Your custom task has been added to Task Center.');
       })
       .catch(() => {
-        notify('Network error while creating task.');
+        notify('Could not add custom task.');
       });
   };
 
@@ -355,25 +289,14 @@ const EarnMoneyApp: React.FC = () => {
       joinedPremiumApps: channel === 'premiumapps' ? true : prev.joinedPremiumApps,
     }));
 
-    fetch('/api/earnmoney/mark-channel', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        uid: tgUser.id,
-        channel,
-        isTg: tgUser.isTelegramUser,
-      }),
-    })
-      .then(async (res) => {
-        if (!res.ok) return;
-        const data = (await res.json()) as { state?: EarnMoneyState };
-        if (data.state) {
-          setState(data.state);
-        }
-      })
-      .catch(() => {
-        // already updated optimistically
-      });
+    void markChannelJoinedInFirestore({
+      userId: tgUser.id,
+      channel,
+      currentState: state,
+      config,
+    }).catch(() => {
+      // already updated optimistically
+    });
   };
 
   const handleVerifyGate = () => {
@@ -397,24 +320,16 @@ const EarnMoneyApp: React.FC = () => {
       return;
     }
 
-    fetch('/api/earnmoney/activate-refer', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ uid: state.userId }),
+    void activateReferInFirestore({
+      userId: state.userId,
+      currentState: state,
+      config,
     })
-      .then(async (res) => {
-        const data = (await res.json()) as { state?: EarnMoneyState; error?: string };
-        if (!res.ok) {
-          notify(data.error || 'Could not activate referral rewards.');
-          return;
-        }
-        if (data.state) {
-          setState(data.state);
-        }
+      .then(() => {
         notify('Referral rewards verified and active!');
       })
       .catch(() => {
-        notify('Network error while activating referral rewards.');
+        notify('Could not activate referral rewards.');
       });
   };
 
@@ -447,6 +362,13 @@ const EarnMoneyApp: React.FC = () => {
       };
     }
 
+    if (!/^0x[a-fA-F0-9]{10,42}$/.test(address.trim())) {
+      return {
+        ok: false,
+        message: 'Enter a valid BEP20 (BSC) wallet address starting with 0x.',
+      };
+    }
+
     const pendingTotal = (state.withdrawHistory || [])
       .filter((w) => w.status === 'Pending')
       .reduce((sum, w) => sum + (Number(w.amountUsdt) || 0), 0);
@@ -462,33 +384,21 @@ const EarnMoneyApp: React.FC = () => {
     }
 
     try {
-      const res = await fetch('/api/earnmoney/withdraw', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          uid: state.userId,
-          amount,
-          address,
-        }),
+      const result = await submitWithdrawInFirestore({
+        userId: state.userId,
+        userName: state.userName,
+        amount,
+        address: address.trim(),
+        currentHistory: state.withdrawHistory || [],
+        config,
       });
-      const data = (await res.json()) as {
-        state?: EarnMoneyState;
-        message?: string;
-        error?: string;
-      };
-      if (!res.ok) {
-        return { ok: false, message: data.error || 'Withdrawal request failed.' };
-      }
-      if (data.state) {
-        setState(data.state);
-      }
       notify(`Withdrawal of ${amount.toFixed(2)} USDT submitted to BEP20.`);
       return {
         ok: true,
-        message: data.message || `Withdrawal request for ${amount.toFixed(2)} USDT submitted.`,
+        message: result.message,
       };
     } catch {
-      return { ok: false, message: 'Network error while submitting withdrawal.' };
+      return { ok: false, message: 'Unable to submit withdrawal request.' };
     }
   };
 
@@ -656,10 +566,8 @@ export default function App() {
   const isAdminRoute =
     typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');
 
-  const [adminToken, setAdminTokenState] = useState<string | null>(null);
-
   if (isAdminRoute) {
-    return <AdminPanel adminToken={adminToken} onSetAdminToken={setAdminTokenState} />;
+    return <AdminPanel />;
   }
 
   return <EarnMoneyApp />;

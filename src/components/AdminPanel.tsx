@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   AlertCircle,
   Ban,
@@ -35,7 +36,21 @@ import {
   normalizeTaskType,
   TASK_TYPES,
 } from '../data/defaultEarnMoneyState';
-import type { AdminAuthStatus } from '../types';
+import { ADMIN_EMAIL, auth, googleProvider, testConnection } from '../lib/firebase';
+import {
+  adjustUserBalanceInFirestore,
+  decideWithdrawalInFirestore,
+  deleteTaskFromFirestore,
+  ensureAdminConfigDocsSeeded,
+  fetchAllAdminSnapshot,
+  saveSettingsToFirestore,
+  saveTaskToFirestore,
+  subscribeToAdminUsers,
+  subscribeToAdminWithdrawals,
+  subscribeToAppConfig,
+  toggleBlockUserInFirestore,
+  toggleTaskActiveInFirestore,
+} from '../lib/firestoreStore';
 import type {
   AdminWithdrawalRecord,
   BonusTaskItem,
@@ -53,29 +68,6 @@ type AdminTab =
   | 'tasks'
   | 'users'
   | 'withdrawals';
-
-interface AdminStats {
-  totalUsers: number;
-  activeUsers: number;
-  blockedUsers: number;
-  totalTasks: number;
-  activeTasks: number;
-  pendingWithdrawals: number;
-  totalWithdrawAmount: number;
-}
-
-interface AdminOverviewResponse {
-  config: EarnMoneyConfig;
-  users: EarnMoneyState[];
-  withdrawals: AdminWithdrawalRecord[];
-  stats: AdminStats;
-  dbStatus?: DatabaseConnectionStatus;
-}
-
-interface AdminPanelProps {
-  adminToken: string | null;
-  onSetAdminToken: (token: string | null) => void;
-}
 
 function formatDateTime(iso?: string): string {
   if (!iso) return 'N/A';
@@ -105,25 +97,36 @@ function getInitials(name: string): string {
   return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase();
 }
 
-export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminToken }) => {
-  const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
-  const [password, setPassword] = useState('');
+function isValidHttpUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export const AdminPanel: React.FC = () => {
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
+  const isAuthorizedAdmin = Boolean(
+    firebaseUser &&
+      firebaseUser.emailVerified &&
+      firebaseUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+  );
+
   const [activeTab, setActiveTab] = useState<AdminTab>('settings');
   const [loadingOverview, setLoadingOverview] = useState(false);
-  const [stats, setStats] = useState<AdminStats>({
-    totalUsers: 0,
-    activeUsers: 0,
-    blockedUsers: 0,
-    totalTasks: 0,
-    activeTasks: 0,
-    pendingWithdrawals: 0,
-    totalWithdrawAmount: 0,
-  });
+  const [currentConfig, setCurrentConfig] = useState<EarnMoneyConfig>(DEFAULT_EARNMONEY_CONFIG);
+  const currentConfigRef = useRef<EarnMoneyConfig>(currentConfig);
+  currentConfigRef.current = currentConfig;
+  const initialConfigPopulatedRef = useRef(false);
+
   const [users, setUsers] = useState<EarnMoneyState[]>([]);
-  const [withdrawals, setWithdrawals] = useState<AdminWithdrawalRecord[]>([]);
+  const [rawWithdrawals, setRawWithdrawals] = useState<AdminWithdrawalRecord[]>([]);
   const [dbStatus, setDbStatus] = useState<DatabaseConnectionStatus | null>(null);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -227,6 +230,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
   const [wdFilter, setWdFilter] = useState<'all' | 'Pending' | 'Completed' | 'Rejected'>('all');
   const [busyWdId, setBusyWdId] = useState<string | null>(null);
 
+  const withdrawals = useMemo<AdminWithdrawalRecord[]>(() => {
+    const userMap = new Map(users.map((u) => [u.userId, u]));
+    return rawWithdrawals.map((w) => {
+      const userRec = userMap.get(w.userId);
+      return {
+        ...w,
+        userName: w.userName || userRec?.userName || `User ${w.userId}`,
+        userBalance: userRec?.totalBalance ?? w.userBalance ?? 0,
+      };
+    });
+  }, [rawWithdrawals, users]);
+
+  const stats = useMemo(() => {
+    const pendingWithdrawals = withdrawals.filter((w) => w.status === 'Pending').length;
+    const totalWithdrawAmount = Number(
+      users.reduce((acc, u) => acc + (u.totalWithdraw || 0), 0).toFixed(4)
+    );
+    return {
+      totalUsers: users.length,
+      activeUsers: users.filter((u) => !u.isBlocked).length,
+      blockedUsers: users.filter((u) => Boolean(u.isBlocked)).length,
+      totalTasks: tasks.length,
+      activeTasks: tasks.filter((t) => t.active !== false).length,
+      pendingWithdrawals,
+      totalWithdrawAmount,
+    };
+  }, [tasks, users, withdrawals]);
+
   const showToast = (type: 'ok' | 'err', text: string) => {
     setBanner({ type, text });
     window.setTimeout(() => {
@@ -279,83 +310,121 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
     setTasks(Array.isArray(cfg.tasks) ? cfg.tasks : []);
   }, []);
 
-  const checkAuth = useCallback(async () => {
-    try {
-      const res = await fetch('/api/admin/auth/status', {
-        headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : {},
-      });
-      const data = (await res.json()) as AdminAuthStatus;
-      setAuthStatus(data);
-      if (adminToken && !data.authenticated) {
-        onSetAdminToken(null);
-      }
-    } catch {
-      setAuthStatus({ authenticated: false, needsClaim: false, envConfigured: false });
-    }
-  }, [adminToken, onSetAdminToken]);
+  const checkFirestoreConnection = useCallback(async () => {
+    const res = await testConnection();
+    setDbStatus({
+      connected: res.ok,
+      provider: 'Firebase Firestore',
+      configured: true,
+      error: res.error,
+    });
+    return res.ok;
+  }, []);
 
   useEffect(() => {
-    void checkAuth();
-  }, [checkAuth]);
+    const unsubAuth = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthChecked(true);
+    });
+    return () => unsubAuth();
+  }, []);
 
-  const fetchOverview = useCallback(async () => {
-    if (!adminToken) return;
+  useEffect(() => {
+    if (!authChecked || !isAuthorizedAdmin) return;
+
+    let active = true;
     setLoadingOverview(true);
-    try {
-      const res = await fetch('/api/admin/earnmoney/overview', {
-        cache: 'no-store',
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      if (res.status === 401) {
-        onSetAdminToken(null);
+    initialConfigPopulatedRef.current = false;
+
+    void checkFirestoreConnection().then(async (ok) => {
+      if (!active || !ok) {
+        if (active) setLoadingOverview(false);
         return;
       }
-      if (!res.ok) throw new Error('Failed to load admin overview.');
-      const data = (await res.json()) as AdminOverviewResponse;
-      if (data.dbStatus) setDbStatus(data.dbStatus);
-      if (data.config) applyConfigToForm(data.config);
-      if (data.stats) setStats(data.stats);
-      if (Array.isArray(data.users)) setUsers(data.users);
-      if (Array.isArray(data.withdrawals)) setWithdrawals(data.withdrawals);
+      await ensureAdminConfigDocsSeeded();
+      if (active) setLoadingOverview(false);
+    });
+
+    const unsubConfig = subscribeToAppConfig(
+      true,
+      (cfg) => {
+        setCurrentConfig(cfg);
+        setTasks(Array.isArray(cfg.tasks) ? cfg.tasks : []);
+        if (!initialConfigPopulatedRef.current) {
+          initialConfigPopulatedRef.current = true;
+          applyConfigToForm(cfg);
+        } else {
+          setPremiumAdsBudget(String(cfg.premiumAdsBudget ?? 100));
+        }
+        setDbStatus({
+          connected: true,
+          provider: 'Firebase Firestore',
+          configured: true,
+        });
+      },
+      (err) => {
+        setDbStatus({
+          connected: false,
+          provider: 'Firebase Firestore',
+          configured: true,
+          error: err instanceof Error ? err.message : 'Unable to reach Firebase Firestore.',
+        });
+      }
+    );
+
+    const unsubUsers = subscribeToAdminUsers(currentConfigRef.current, (nextUsers) => {
+      setUsers(nextUsers);
+    });
+
+    const unsubWithdrawals = subscribeToAdminWithdrawals(new Map(), (nextWd) => {
+      setRawWithdrawals(nextWd);
+    });
+
+    return () => {
+      active = false;
+      unsubConfig();
+      unsubUsers();
+      unsubWithdrawals();
+    };
+  }, [authChecked, isAuthorizedAdmin, applyConfigToForm, checkFirestoreConnection]);
+
+  const fetchOverview = useCallback(async () => {
+    if (!isAuthorizedAdmin) return;
+    setLoadingOverview(true);
+    try {
+      const ok = await checkFirestoreConnection();
+      if (!ok) {
+        showToast('err', 'Unable to reach Firebase Firestore.');
+        return;
+      }
+      await ensureAdminConfigDocsSeeded();
+      applyConfigToForm(currentConfigRef.current);
+      const snapshot = await fetchAllAdminSnapshot(currentConfigRef.current);
+      setUsers(snapshot.users);
+      setRawWithdrawals(snapshot.withdrawals);
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Unable to load dashboard.');
+      showToast('err', err instanceof Error ? err.message : 'Unable to refresh Firestore data.');
     } finally {
       setLoadingOverview(false);
     }
-  }, [adminToken, applyConfigToForm, onSetAdminToken]);
+  }, [isAuthorizedAdmin, applyConfigToForm, checkFirestoreConnection]);
 
-  useEffect(() => {
-    if (authStatus?.authenticated && adminToken) {
-      void fetchOverview();
-    }
-  }, [authStatus?.authenticated, adminToken, fetchOverview]);
-
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!password.trim()) {
-      setAuthError('Enter admin password.');
-      return;
-    }
+  const handleGoogleLogin = async () => {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      const res = await fetch('/api/admin/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: password }),
-      });
-      const data = (await res.json()) as { token?: string; error?: string };
-      if (!res.ok || !data.token) {
-        setAuthError(data.error || 'Authentication failed.');
-        return;
-      }
-      onSetAdminToken(data.token);
-      setPassword('');
-    } catch {
-      setAuthError('Network error while authenticating.');
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Google Sign-In failed. Please try again.'
+      );
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const handleLogout = async () => {
+    await signOut(auth);
   };
 
   // --- Shared Settings Persistence ---
@@ -363,7 +432,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
     sectionKey: 'maintenance' | 'general' | 'refer' | 'ads' | 'withdraw',
     payload: Partial<EarnMoneyConfig>
   ) => {
-    if (!adminToken) return;
+    if (!isAuthorizedAdmin) return;
     setSavingSection(sectionKey);
     if (sectionKey === 'maintenance') setMaintenanceSavedMsg(null);
     if (sectionKey === 'general') setGeneralSavedMsg(null);
@@ -372,33 +441,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
     if (sectionKey === 'withdraw') setWithdrawSavedMsg(null);
 
     try {
-      const res = await fetch('/api/admin/earnmoney/settings', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify(payload),
-      });
-      const data = (await res.json()) as {
-        config?: EarnMoneyConfig;
-        error?: string;
-        dbStatus?: DatabaseConnectionStatus;
-      };
-      if (data.dbStatus) setDbStatus(data.dbStatus);
-      if (!res.ok || !data.config) {
-        showToast('err', data.error || 'Failed to save settings.');
-        return;
-      }
-      applyConfigToForm(data.config);
+      const updated = await saveSettingsToFirestore(currentConfigRef.current, payload);
+      setCurrentConfig(updated);
+      applyConfigToForm(updated);
+      setDbStatus({ connected: true, provider: 'Firebase Firestore', configured: true });
       if (sectionKey === 'maintenance') setMaintenanceSavedMsg('Saved Successfully');
       if (sectionKey === 'general') setGeneralSavedMsg('Saved Successfully');
       if (sectionKey === 'refer') setReferSavedMsg('Saved Successfully');
       if (sectionKey === 'ads') setAdsSavedMsg('Saved Successfully');
       if (sectionKey === 'withdraw') setWithdrawSavedMsg('Saved Successfully');
       showToast('ok', 'Saved Successfully');
-    } catch {
-      showToast('err', 'Network error while saving settings.');
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to save settings to Firestore.');
     } finally {
       setSavingSection(null);
     }
@@ -406,6 +460,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
 
   const handleSaveMaintenance = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!maintenanceMessage.trim()) {
+      showToast('err', 'Maintenance Message cannot be empty.');
+      return;
+    }
     void saveConfigPayload('maintenance', {
       maintenanceMode,
       maintenanceMessage: maintenanceMessage.trim(),
@@ -415,14 +473,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
 
   const handleSaveGeneral = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!botName.trim() || !welcomeTitle.trim() || !welcomeSubtitle.trim()) {
+      showToast('err', 'Bot Name, Welcome Title, and Welcome Subtitle are required.');
+      return;
+    }
+    if (!isValidHttpUrl(channel1Url) || !isValidHttpUrl(channel2Url)) {
+      showToast('err', 'Channel 1 and Channel 2 links must be valid http/https URLs.');
+      return;
+    }
+    const parsedMin = Number.parseFloat(minWithdrawAmount);
+    if (!Number.isFinite(parsedMin) || parsedMin < 0) {
+      showToast('err', 'Minimum Withdraw Amount must be 0 or higher.');
+      return;
+    }
+    const cleanSupport = supportUsername.trim();
     void saveConfigPayload('general', {
       botName: botName.trim(),
       welcomeTitle: welcomeTitle.trim(),
       welcomeSubtitle: welcomeSubtitle.trim(),
       channel1Url: channel1Url.trim(),
       channel2Url: channel2Url.trim(),
-      minWithdrawAmount: Number.parseFloat(minWithdrawAmount),
-      supportUsername: supportUsername.trim(),
+      minWithdrawAmount: parsedMin,
+      supportUsername:
+        cleanSupport.startsWith('@') || cleanSupport.startsWith('http')
+          ? cleanSupport
+          : `@${cleanSupport}`,
     });
   };
 
@@ -446,7 +521,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
       return;
     }
     if (parsedMax > 0 && parsedMax < parsedMin) {
-      showToast('err', 'Maximum Withdraw Amount must be 0 (unlimited) or >= Minimum Withdraw Amount.');
+      showToast(
+        'err',
+        'Maximum Withdraw Amount must be 0 (unlimited) or >= Minimum Withdraw Amount.'
+      );
       return;
     }
     if (!Number.isFinite(parsedFee) || parsedFee < 0 || parsedFee > 100) {
@@ -464,6 +542,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
 
   const handleSaveRefer = (e: React.FormEvent) => {
     e.preventDefault();
+    const formattedRefUrl = referLinkFormat.trim().replace(/\[USER_ID\]|\{USER_ID\}/gi, '12345');
+    if (!isValidHttpUrl(formattedRefUrl)) {
+      showToast('err', 'Refer Link Format must be a valid http/https URL.');
+      return;
+    }
     void saveConfigPayload('refer', {
       referBonusAmount: Number.parseFloat(referBonusAmount),
       referMinAdsWatched: Number.parseInt(referMinAdsWatched || '0', 10),
@@ -477,15 +560,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
 
   const handleSaveAds = (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedLimit = Number.parseInt(
+      dailyAdsLimitPerUser || String(DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser),
+      10
+    );
+    if (!Number.isFinite(parsedLimit) || parsedLimit < 1 || parsedLimit > 1000) {
+      showToast('err', 'Total Daily Ad Slots must be between 1 and 1000.');
+      return;
+    }
     void saveConfigPayload('ads', {
       premiumAdsEnabled,
       premiumAdsBudget: Number.parseFloat(premiumAdsBudget),
       perAdViewReward: Number.parseFloat(perAdViewReward),
       perAdClickReward: Number.parseFloat(perAdClickReward),
-      dailyAdsLimitPerUser: Number.parseInt(
-        dailyAdsLimitPerUser || String(DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser),
-        10
-      ),
+      dailyAdsLimitPerUser: parsedLimit,
       adsSlotPriceForAdvertiser: Number.parseFloat(adsSlotPriceForAdvertiser),
       monetagLink: monetagLink.trim(),
     });
@@ -513,105 +601,64 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
 
   const handleSaveTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adminToken) return;
+    if (!isAuthorizedAdmin) return;
+    const cleanTitle = taskTitle.trim();
+    const parsedReward = Number.parseFloat(taskReward);
+    const cleanUrl = taskUrl.trim();
+
+    if (cleanTitle.length < 2) {
+      showToast('err', 'Task title is required.');
+      return;
+    }
+    if (!Number.isFinite(parsedReward) || parsedReward <= 0 || parsedReward > 1000) {
+      showToast('err', 'Task reward must be greater than 0.');
+      return;
+    }
+    if (!isValidHttpUrl(cleanUrl)) {
+      showToast('err', 'Valid http/https Task URL is required.');
+      return;
+    }
+
     setSavingTask(true);
     setTaskSavedMsg(null);
     try {
-      const endpoint = editingTaskId
-        ? `/api/admin/earnmoney/tasks/${editingTaskId}`
-        : '/api/admin/earnmoney/tasks';
-      const method = editingTaskId ? 'PUT' : 'POST';
-
-      const res = await fetch(endpoint, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({
-          title: taskTitle.trim(),
-          taskType,
-          badge: taskType,
-          rewardUsdt: Number.parseFloat(taskReward),
-          url: taskUrl.trim(),
-          active: taskActive,
-        }),
+      await saveTaskToFirestore({
+        id: editingTaskId || undefined,
+        title: cleanTitle,
+        taskType,
+        rewardUsdt: parsedReward,
+        url: cleanUrl,
+        active: taskActive,
       });
-      const data = (await res.json()) as {
-        config?: EarnMoneyConfig;
-        error?: string;
-        dbStatus?: DatabaseConnectionStatus;
-      };
-      if (data.dbStatus) setDbStatus(data.dbStatus);
-      if (!res.ok || !data.config) {
-        showToast('err', data.error || 'Failed to save task.');
-        return;
-      }
-      applyConfigToForm(data.config);
       resetTaskForm();
       setTaskSavedMsg('Saved Successfully');
       showToast('ok', 'Saved Successfully');
-      void fetchOverview();
-    } catch {
-      showToast('err', 'Network error while saving task.');
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to save task.');
     } finally {
       setSavingTask(false);
     }
   };
 
   const handleToggleTask = async (task: BonusTaskItem) => {
-    if (!adminToken) return;
+    if (!isAuthorizedAdmin) return;
     const nextActive = task.active === false;
     try {
-      const res = await fetch(`/api/admin/earnmoney/tasks/${task.id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({ active: nextActive }),
-      });
-      const data = (await res.json()) as {
-        config?: EarnMoneyConfig;
-        dbStatus?: DatabaseConnectionStatus;
-        error?: string;
-      };
-      if (data.dbStatus) setDbStatus(data.dbStatus);
-      if (!res.ok || !data.config) {
-        showToast('err', data.error || 'Could not update task status.');
-        return;
-      }
-      applyConfigToForm(data.config);
+      await toggleTaskActiveInFirestore(task, nextActive);
       showToast('ok', `Task ${nextActive ? 'enabled' : 'disabled'}.`);
-      void fetchOverview();
-    } catch {
-      showToast('err', 'Network error updating task status.');
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Could not update task status.');
     }
   };
 
   const handleDeleteTask = async (taskId: string) => {
-    if (!adminToken) return;
+    if (!isAuthorizedAdmin) return;
     try {
-      const res = await fetch(`/api/admin/earnmoney/tasks/${taskId}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      const data = (await res.json()) as {
-        config?: EarnMoneyConfig;
-        dbStatus?: DatabaseConnectionStatus;
-        error?: string;
-      };
-      if (data.dbStatus) setDbStatus(data.dbStatus);
-      if (!res.ok || !data.config) {
-        showToast('err', data.error || 'Could not delete task.');
-        return;
-      }
-      applyConfigToForm(data.config);
+      await deleteTaskFromFirestore(taskId);
       if (editingTaskId === taskId) resetTaskForm();
       showToast('ok', 'Task deleted successfully.');
-      void fetchOverview();
-    } catch {
-      showToast('err', 'Network error deleting task.');
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Could not delete task.');
     }
   };
 
@@ -633,7 +680,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
   }, [userSearchQuery, users]);
 
   const handleAdjustBalance = async (uid: string, action: 'add' | 'cut') => {
-    if (!adminToken) return;
+    if (!isAuthorizedAdmin) return;
     const rawVal = balanceInputs[uid] ?? '1.00';
     const amount = Number.parseFloat(rawVal);
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -643,70 +690,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
 
     setBusyUserId(uid);
     try {
-      const res = await fetch(`/api/admin/earnmoney/users/${encodeURIComponent(uid)}/balance`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({ action, amount }),
-      });
-      const data = (await res.json()) as {
-        user?: EarnMoneyState;
-        dbStatus?: DatabaseConnectionStatus;
-        error?: string;
-      };
-      if (data.dbStatus) setDbStatus(data.dbStatus);
-      if (!res.ok || !data.user) {
-        showToast('err', data.error || 'Balance update failed.');
-        return;
-      }
-      setUsers((prev) => prev.map((u) => (u.userId === uid ? data.user! : u)));
-      setSelectedUserForDetails((prev) => (prev?.userId === uid ? data.user! : prev));
+      await adjustUserBalanceInFirestore(uid, action, amount);
       showToast(
         'ok',
         `${action === 'add' ? 'Added' : 'Deducted'} ${amount.toFixed(2)} USDT for user ${uid}.`
       );
-      void fetchOverview();
-    } catch {
-      showToast('err', 'Network error updating user balance.');
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Balance update failed.');
     } finally {
       setBusyUserId(null);
     }
   };
 
   const handleToggleBlockUser = async (user: EarnMoneyState) => {
-    if (!adminToken) return;
+    if (!isAuthorizedAdmin) return;
     const nextBlocked = !user.isBlocked;
     setBusyUserId(user.userId);
     try {
-      const res = await fetch(
-        `/api/admin/earnmoney/users/${encodeURIComponent(user.userId)}/block`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${adminToken}`,
-          },
-          body: JSON.stringify({ isBlocked: nextBlocked }),
-        }
-      );
-      const data = (await res.json()) as {
-        user?: EarnMoneyState;
-        dbStatus?: DatabaseConnectionStatus;
-        error?: string;
-      };
-      if (data.dbStatus) setDbStatus(data.dbStatus);
-      if (!res.ok || !data.user) {
-        showToast('err', data.error || 'Failed to update block status.');
-        return;
-      }
-      setUsers((prev) => prev.map((u) => (u.userId === user.userId ? data.user! : u)));
-      setSelectedUserForDetails((prev) => (prev?.userId === user.userId ? data.user! : prev));
+      await toggleBlockUserInFirestore(user.userId, nextBlocked);
       showToast('ok', `User ${user.userId} ${nextBlocked ? 'blocked' : 'unblocked'}.`);
-      void fetchOverview();
-    } catch {
-      showToast('err', 'Network error toggling block status.');
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to update block status.');
     } finally {
       setBusyUserId(null);
     }
@@ -722,57 +726,40 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
     record: AdminWithdrawalRecord,
     decision: 'approve' | 'reject'
   ) => {
-    if (!adminToken) return;
+    if (!isAuthorizedAdmin) return;
     setBusyWdId(record.id);
     try {
-      const res = await fetch(
-        `/api/admin/earnmoney/withdrawals/${encodeURIComponent(record.userId)}/${encodeURIComponent(record.id)}/decide`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${adminToken}`,
-          },
-          body: JSON.stringify({ decision }),
-        }
-      );
-      const data = (await res.json()) as {
-        overview?: AdminOverviewResponse;
-        dbStatus?: DatabaseConnectionStatus;
-        error?: string;
-      };
-      if (data.dbStatus) setDbStatus(data.dbStatus);
-      if (!res.ok) {
-        showToast('err', data.error || 'Failed to process withdrawal.');
-        return;
-      }
-      if (data.overview) {
-        setStats(data.overview.stats);
-        setUsers(data.overview.users);
-        setWithdrawals(data.overview.withdrawals);
-        if (data.overview.dbStatus) setDbStatus(data.overview.dbStatus);
-      } else {
-        await fetchOverview();
-      }
+      await decideWithdrawalInFirestore(record, decision);
       showToast(
         'ok',
         decision === 'approve'
           ? `Approved ${record.amountUsdt.toFixed(2)} USDT withdrawal for ${record.userId}.`
           : `Rejected & refunded ${record.amountUsdt.toFixed(2)} USDT to ${record.userId}.`
       );
-    } catch {
-      showToast('err', 'Network error updating withdrawal.');
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to process withdrawal.');
     } finally {
       setBusyWdId(null);
     }
   };
 
   // --- Render Auth Gate ---
-  if (!authStatus || !authStatus.authenticated || !adminToken) {
+  if (!authChecked) {
     return (
       <div className="min-h-screen bg-[#070B09] text-white flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl border border-emerald-500/20 bg-[#0E1512] p-6 sm:p-8 shadow-2xl">
-          <div className="flex items-center gap-3 mb-6">
+        <div className="flex items-center gap-3 text-sm font-semibold text-zinc-300">
+          <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+          <span>Checking Firebase Admin Session...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!firebaseUser || !isAuthorizedAdmin) {
+    return (
+      <div className="min-h-screen bg-[#070B09] text-white flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl border border-emerald-500/20 bg-[#0E1512] p-6 sm:p-8 shadow-2xl space-y-5">
+          <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
               <Lock className="w-5 h-5" />
             </div>
@@ -780,47 +767,60 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
               <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-emerald-400">
                 Earn Money Control
               </p>
-              <h1 className="font-display text-xl font-bold text-white">Admin Login</h1>
+              <h1 className="font-display text-xl font-bold text-white">
+                {firebaseUser ? 'Admin Access Restricted' : 'Admin Login'}
+              </h1>
             </div>
           </div>
 
-          <form onSubmit={(e) => void handleLogin(e)} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2">
-                Admin Password
-              </label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter admin password"
-                autoFocus
-                className="w-full px-4 py-3 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none text-sm text-white"
-              />
-            </div>
-
-            {authError && (
-              <div className="flex items-center gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{authError}</span>
+          {firebaseUser ? (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-red-500/10 border border-red-500/30 p-3.5 text-xs text-red-200 space-y-1">
+                <p className="font-bold">Signed in as {firebaseUser.email || 'Unknown user'}</p>
+                <p>
+                  Only the authorized administrator account can access this Firebase Admin Panel.
+                </p>
               </div>
-            )}
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="w-full py-3 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-red-400/50 font-bold text-sm text-white transition-all flex items-center justify-center gap-2"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign Out &amp; Switch Account</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <p className="text-xs leading-relaxed text-zinc-400">
+                Sign in with your authorized Google Admin account to manage live Firebase Firestore
+                settings, tasks, Telegram users, and BEP20 withdrawals.
+              </p>
 
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="w-full py-3.5 rounded-xl bg-[#00944A] hover:bg-[#00A854] disabled:opacity-50 font-bold text-sm text-white transition-all flex items-center justify-center gap-2"
-            >
-              {authLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <ShieldCheck className="w-4 h-4" />
+              {authError && (
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{authError}</span>
+                </div>
               )}
-              <span>Sign In to Admin Panel</span>
-            </button>
-          </form>
 
-          <div className="mt-6 pt-4 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-500">
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={() => void handleGoogleLogin()}
+                className="w-full py-3.5 rounded-xl bg-[#00944A] hover:bg-[#00A854] disabled:opacity-50 font-bold text-sm text-white transition-all flex items-center justify-center gap-2"
+              >
+                {authLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4" />
+                )}
+                <span>Sign In with Google</span>
+              </button>
+            </div>
+          )}
+
+          <div className="pt-4 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-500">
             <a href="/" className="hover:text-emerald-400 transition-colors">
               &larr; Back to Mini App
             </a>
@@ -847,7 +847,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
                 {botName || 'Earn Money'} — Admin Panel
               </h1>
               <p className="text-[11px] text-zinc-400 truncate">
-                Live Database Configuration &amp; User Management
+                Live Firebase Firestore Configuration &amp; User Management
               </p>
             </div>
           </div>
@@ -864,7 +864,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
                 <Database className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {dbStatus.connected
-                    ? 'Database: Connected ✅ Supabase'
+                    ? 'Database: Connected ✅ Firebase Firestore'
                     : 'Connect Database to Save Permanently'}
                 </span>
               </div>
@@ -886,9 +886,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
             </a>
             <button
               type="button"
-              onClick={() => onSetAdminToken(null)}
+              onClick={() => void handleLogout()}
               className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:text-red-400 text-zinc-400"
               aria-label="Logout"
+              title={firebaseUser.email || 'Sign Out'}
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -960,11 +961,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ adminToken, onSetAdminTo
                   Connect Database to Save Permanently
                 </p>
                 <p className="text-xs text-red-300/90">
-                  {!dbStatus.configured
-                    ? 'Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in AI Studio Settings → Secrets, then run supabase/schema.sql in your Supabase SQL Editor.'
-                    : dbStatus.missingTables && dbStatus.missingTables.length > 0
-                      ? `Supabase connected, but missing tables: ${dbStatus.missingTables.join(', ')}. Run supabase/schema.sql in your Supabase SQL Editor.`
-                      : 'Unable to reach Supabase tables. Verify VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, and run supabase/schema.sql in Supabase SQL Editor.'}
+                  {dbStatus.error ||
+                    'Unable to reach Firebase Firestore. Verify your Firebase config and Firestore security rules.'}
                 </p>
               </div>
             </div>

@@ -1,0 +1,437 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        (
+          request.auth.token.email == 'robiulislam112331@gmail.com' ||
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'role']) &&
+        data.keys().hasOnly(['uid', 'email', 'role']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.role == 'admin';
+    }
+
+    function isValidBotSettings(data) {
+      return data.keys().hasAll([
+          'botName',
+          'welcomeTitle',
+          'welcomeSubtitle',
+          'channel1Url',
+          'channel2Url',
+          'minWithdrawAmount',
+          'maxWithdrawAmount',
+          'withdrawRequiredAds',
+          'withdrawFeePercent',
+          'supportUsername',
+          'referBonusAmount',
+          'referMinAdsWatched',
+          'referMinChannelsJoined',
+          'referMinTasksCompleted',
+          'referBonusType',
+          'maxReferPerUser',
+          'referLinkFormat',
+          'maintenanceMode',
+          'maintenanceMessage',
+          'maintenanceAdminId',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'botName',
+          'welcomeTitle',
+          'welcomeSubtitle',
+          'channel1Url',
+          'channel2Url',
+          'minWithdrawAmount',
+          'maxWithdrawAmount',
+          'withdrawRequiredAds',
+          'withdrawFeePercent',
+          'supportUsername',
+          'referBonusAmount',
+          'referMinAdsWatched',
+          'referMinChannelsJoined',
+          'referMinTasksCompleted',
+          'referBonusType',
+          'maxReferPerUser',
+          'referLinkFormat',
+          'maintenanceMode',
+          'maintenanceMessage',
+          'maintenanceAdminId',
+          'updatedAt'
+        ]) &&
+        data.botName is string && data.botName.size() >= 1 && data.botName.size() <= 80 &&
+        data.welcomeTitle is string && data.welcomeTitle.size() >= 1 && data.welcomeTitle.size() <= 140 &&
+        data.welcomeSubtitle is string && data.welcomeSubtitle.size() >= 1 && data.welcomeSubtitle.size() <= 240 &&
+        data.channel1Url is string && data.channel1Url.size() <= 300 &&
+        data.channel2Url is string && data.channel2Url.size() <= 300 &&
+        data.minWithdrawAmount is number && data.minWithdrawAmount >= 0 && data.minWithdrawAmount <= 100000 &&
+        data.maxWithdrawAmount is number && data.maxWithdrawAmount >= 0 && data.maxWithdrawAmount <= 1000000 &&
+        data.withdrawRequiredAds is int && data.withdrawRequiredAds >= 0 && data.withdrawRequiredAds <= 10000 &&
+        data.withdrawFeePercent is number && data.withdrawFeePercent >= 0 && data.withdrawFeePercent <= 100 &&
+        data.supportUsername is string && data.supportUsername.size() >= 1 && data.supportUsername.size() <= 80 &&
+        data.referBonusAmount is number && data.referBonusAmount >= 0 && data.referBonusAmount <= 1000 &&
+        data.referMinAdsWatched is int && data.referMinAdsWatched >= 0 && data.referMinAdsWatched <= 10000 &&
+        data.referMinChannelsJoined is int && data.referMinChannelsJoined >= 0 && data.referMinChannelsJoined <= 20 &&
+        data.referMinTasksCompleted is int && data.referMinTasksCompleted >= 0 && data.referMinTasksCompleted <= 10000 &&
+        data.referBonusType in ['instant', 'after_activation'] &&
+        data.maxReferPerUser is int && data.maxReferPerUser >= 0 && data.maxReferPerUser <= 100000 &&
+        data.referLinkFormat is string && data.referLinkFormat.size() >= 1 && data.referLinkFormat.size() <= 200 &&
+        data.maintenanceMode is bool &&
+        data.maintenanceMessage is string && data.maintenanceMessage.size() >= 1 && data.maintenanceMessage.size() <= 500 &&
+        data.maintenanceAdminId is string && data.maintenanceAdminId.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidAdsConfig(data) {
+      return data.keys().hasAll([
+          'premiumAdsEnabled',
+          'premiumAdsBudget',
+          'perAdViewReward',
+          'perAdClickReward',
+          'dailyAdsLimitPerUser',
+          'adsSlotPriceForAdvertiser',
+          'monetagLink',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'premiumAdsEnabled',
+          'premiumAdsBudget',
+          'perAdViewReward',
+          'perAdClickReward',
+          'dailyAdsLimitPerUser',
+          'adsSlotPriceForAdvertiser',
+          'monetagLink',
+          'updatedAt'
+        ]) &&
+        data.premiumAdsEnabled is bool &&
+        data.premiumAdsBudget is number && data.premiumAdsBudget >= 0 && data.premiumAdsBudget <= 10000000 &&
+        data.perAdViewReward is number && data.perAdViewReward >= 0 && data.perAdViewReward <= 100 &&
+        data.perAdClickReward is number && data.perAdClickReward >= 0 && data.perAdClickReward <= 100 &&
+        data.dailyAdsLimitPerUser is int && data.dailyAdsLimitPerUser >= 1 && data.dailyAdsLimitPerUser <= 10000 &&
+        data.adsSlotPriceForAdvertiser is number && data.adsSlotPriceForAdvertiser >= 0 && data.adsSlotPriceForAdvertiser <= 100000 &&
+        data.monetagLink is string && data.monetagLink.size() <= 600 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidTask(data, taskId) {
+      return data.keys().hasAll(['id', 'title', 'taskType', 'rewardUsdt', 'url', 'active']) &&
+        data.keys().hasOnly(['id', 'title', 'taskType', 'badge', 'rewardUsdt', 'url', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.id == taskId &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+        data.taskType in ['Permanent', 'Daily', '1 Week', '1 Time Remove'] &&
+        (!('badge' in data) || (data.badge is string && data.badge.size() <= 40)) &&
+        data.rewardUsdt is number && data.rewardUsdt > 0 && data.rewardUsdt <= 1000 &&
+        data.url is string && data.url.size() <= 500 &&
+        data.active is bool &&
+        (!('createdBy' in data) || data.createdBy in ['admin', 'user']) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'balance',
+          'totalIncome',
+          'referBalance',
+          'totalWithdraw',
+          'dailyAdCount',
+          'adsWatchedTotal',
+          'lastResetDate',
+          'username',
+          'joinedAt',
+          'isBlocked'
+        ]) &&
+        data.keys().hasOnly([
+          'userId',
+          'balance',
+          'totalIncome',
+          'referBalance',
+          'totalWithdraw',
+          'dailyAdCount',
+          'adsWatchedTotal',
+          'lastResetDate',
+          'username',
+          'userName',
+          'firstName',
+          'lastName',
+          'userAvatar',
+          'isTelegramUser',
+          'isBlocked',
+          'joinedAt',
+          'lastActiveAt',
+          'referralsInvited',
+          'totalReferrals',
+          'activeReferrals',
+          'pendingReferrals',
+          'referralActivated',
+          'referredBy',
+          'joinedWaincomesite',
+          'joinedPremiumApps',
+          'completedTaskIds',
+          'taskCompletions',
+          'adSlotClaims',
+          'bonusTasks',
+          'referralsList',
+          'withdrawHistory'
+        ]) &&
+        data.userId == userId &&
+        isValidId(data.userId) &&
+        data.balance is number && data.balance >= 0 && data.balance <= 1000000 &&
+        data.totalIncome is number && data.totalIncome >= 0 && data.totalIncome <= 1000000 &&
+        data.referBalance is number && data.referBalance >= 0 && data.referBalance <= 1000000 &&
+        data.totalWithdraw is number && data.totalWithdraw >= 0 && data.totalWithdraw <= 1000000 &&
+        data.dailyAdCount is int && data.dailyAdCount >= 0 && data.dailyAdCount <= 10000 &&
+        data.adsWatchedTotal is int && data.adsWatchedTotal >= 0 && data.adsWatchedTotal <= 10000000 &&
+        data.lastResetDate is string && data.lastResetDate.size() == 10 && data.lastResetDate.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.username is string && data.username.size() <= 64 &&
+        data.joinedAt is string && data.joinedAt.size() >= 4 && data.joinedAt.size() <= 64 &&
+        data.isBlocked is bool &&
+        (!('userName' in data) || (data.userName is string && data.userName.size() <= 120)) &&
+        (!('firstName' in data) || (data.firstName is string && data.firstName.size() <= 80)) &&
+        (!('lastName' in data) || (data.lastName is string && data.lastName.size() <= 80)) &&
+        (!('userAvatar' in data) || (data.userAvatar is string && data.userAvatar.size() <= 500)) &&
+        (!('isTelegramUser' in data) || data.isTelegramUser is bool) &&
+        (!('lastActiveAt' in data) || (data.lastActiveAt is string && data.lastActiveAt.size() <= 64)) &&
+        (!('referralsInvited' in data) || (data.referralsInvited is int && data.referralsInvited >= 0 && data.referralsInvited <= 100000)) &&
+        (!('totalReferrals' in data) || (data.totalReferrals is int && data.totalReferrals >= 0 && data.totalReferrals <= 100000)) &&
+        (!('activeReferrals' in data) || (data.activeReferrals is int && data.activeReferrals >= 0 && data.activeReferrals <= 100000)) &&
+        (!('pendingReferrals' in data) || (data.pendingReferrals is int && data.pendingReferrals >= 0 && data.pendingReferrals <= 100000)) &&
+        (!('referralActivated' in data) || data.referralActivated is bool) &&
+        (!('referredBy' in data) || (data.referredBy is string && data.referredBy.size() <= 64)) &&
+        (!('joinedWaincomesite' in data) || data.joinedWaincomesite is bool) &&
+        (!('joinedPremiumApps' in data) || data.joinedPremiumApps is bool) &&
+        (!('completedTaskIds' in data) || (data.completedTaskIds is list && data.completedTaskIds.size() <= 500 && (data.completedTaskIds.size() == 0 || data.completedTaskIds[0] is string))) &&
+        (!('taskCompletions' in data) || data.taskCompletions is map) &&
+        (!('adSlotClaims' in data) || data.adSlotClaims is map) &&
+        (!('bonusTasks' in data) || (data.bonusTasks is list && data.bonusTasks.size() <= 200 && (data.bonusTasks.size() == 0 || data.bonusTasks[0] is map))) &&
+        (!('referralsList' in data) || (data.referralsList is list && data.referralsList.size() <= 500 && (data.referralsList.size() == 0 || data.referralsList[0] is map))) &&
+        (!('withdrawHistory' in data) || (data.withdrawHistory is list && data.withdrawHistory.size() <= 200 && (data.withdrawHistory.size() == 0 || data.withdrawHistory[0] is map)));
+    }
+
+    function isValidWithdrawRequest(data, withdrawId) {
+      return data.keys().hasAll(['id', 'userId', 'amountUsdt', 'address', 'status']) &&
+        data.keys().hasOnly([
+          'id',
+          'userId',
+          'userName',
+          'amountUsdt',
+          'feePercent',
+          'feeUsdt',
+          'netAmountUsdt',
+          'address',
+          'date',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id == withdrawId &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.amountUsdt is number && data.amountUsdt > 0 && data.amountUsdt <= 100000 &&
+        data.address is string && data.address.size() >= 6 && data.address.size() <= 80 &&
+        data.status in ['Pending', 'Completed', 'Rejected'] &&
+        (!('userName' in data) || (data.userName is string && data.userName.size() <= 120)) &&
+        (!('feePercent' in data) || (data.feePercent is number && data.feePercent >= 0 && data.feePercent <= 100)) &&
+        (!('feeUsdt' in data) || (data.feeUsdt is number && data.feeUsdt >= 0 && data.feeUsdt <= 100000)) &&
+        (!('netAmountUsdt' in data) || (data.netAmountUsdt is number && data.netAmountUsdt >= 0 && data.netAmountUsdt <= 100000)) &&
+        (!('date' in data) || (data.date is string && data.date.size() <= 40)) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+      allow list, write: if false;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(adminUid) && isValidAdminRecord(incoming());
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'app';
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(settingId) && settingId == 'app' && isValidBotSettings(incoming());
+      allow update: if isAdmin() && isValidId(settingId) && settingId == 'app' && isValidBotSettings(incoming());
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /ads_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'app';
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(configId) && configId == 'app' && isValidAdsConfig(incoming());
+      allow update: if isValidId(configId) && configId == 'app' && isValidAdsConfig(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['premiumAdsBudget', 'updatedAt']) &&
+          incoming().premiumAdsBudget <= existing().premiumAdsBudget &&
+          (existing().premiumAdsBudget - incoming().premiumAdsBudget) <= 10
+        )
+      );
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isValidId(taskId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
+      allow create: if isAdmin() && isValidId(taskId) && isValidTask(incoming(), taskId);
+      allow update: if isAdmin() && isValidId(taskId) && isValidTask(incoming(), taskId);
+      allow delete: if isAdmin() && isValidId(taskId);
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isValidUser(incoming(), userId) && (
+        isAdmin() ||
+        (
+          incoming().balance == 0 &&
+          incoming().totalIncome == 0 &&
+          incoming().referBalance == 0 &&
+          incoming().totalWithdraw == 0 &&
+          incoming().dailyAdCount == 0 &&
+          incoming().adsWatchedTotal == 0 &&
+          incoming().isBlocked == false
+        )
+      );
+      allow update: if isValidId(userId) && isValidUser(incoming(), userId) && (
+        isAdmin() ||
+        (
+          existing().isBlocked == false &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().userId == existing().userId &&
+          incoming().isBlocked == false &&
+          incoming().totalWithdraw == existing().totalWithdraw &&
+          (
+            // Action: Sync Telegram Profile / Activity
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'username', 'userName', 'firstName', 'lastName', 'userAvatar', 'isTelegramUser', 'lastActiveAt'
+              ]) &&
+              incoming().balance == existing().balance &&
+              incoming().totalIncome == existing().totalIncome &&
+              incoming().referBalance == existing().referBalance
+            ) ||
+            // Action: Midnight Daily Ad Reset (ONLY dailyAdCount + adSlotClaims + lastResetDate; balance NEVER resets)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'dailyAdCount', 'adSlotClaims', 'lastResetDate', 'lastActiveAt'
+              ]) &&
+              incoming().dailyAdCount == 0 &&
+              incoming().lastResetDate != existing().lastResetDate &&
+              incoming().balance == existing().balance &&
+              incoming().totalIncome == existing().totalIncome &&
+              incoming().referBalance == existing().referBalance
+            ) ||
+            // Action: Verified Ad View or Click Claim
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'balance', 'totalIncome', 'dailyAdCount', 'adsWatchedTotal', 'adSlotClaims', 'lastActiveAt'
+              ]) &&
+              incoming().balance >= existing().balance &&
+              (incoming().balance - existing().balance) <= 10 &&
+              incoming().totalIncome >= existing().totalIncome &&
+              (incoming().totalIncome - existing().totalIncome) <= 10 &&
+              incoming().dailyAdCount >= existing().dailyAdCount &&
+              (incoming().dailyAdCount - existing().dailyAdCount) <= 1 &&
+              incoming().adsWatchedTotal >= existing().adsWatchedTotal &&
+              (incoming().adsWatchedTotal - existing().adsWatchedTotal) <= 1 &&
+              incoming().referBalance == existing().referBalance
+            ) ||
+            // Action: Complete Task or Add Custom Task
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'balance', 'totalIncome', 'completedTaskIds', 'taskCompletions', 'bonusTasks', 'lastActiveAt'
+              ]) &&
+              incoming().balance >= existing().balance &&
+              (incoming().balance - existing().balance) <= 100 &&
+              incoming().totalIncome >= existing().totalIncome &&
+              (incoming().totalIncome - existing().totalIncome) <= 100 &&
+              incoming().referBalance == existing().referBalance
+            ) ||
+            // Action: Join Channel / Referral Attribution & Activation
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'joinedWaincomesite',
+                'joinedPremiumApps',
+                'referralActivated',
+                'referredBy',
+                'referralsInvited',
+                'totalReferrals',
+                'activeReferrals',
+                'pendingReferrals',
+                'referralsList',
+                'referBalance',
+                'balance',
+                'totalIncome',
+                'lastActiveAt'
+              ]) &&
+              incoming().balance >= existing().balance &&
+              (incoming().balance - existing().balance) <= 100 &&
+              incoming().totalIncome >= existing().totalIncome &&
+              (incoming().totalIncome - existing().totalIncome) <= 100 &&
+              incoming().referBalance >= existing().referBalance &&
+              (incoming().referBalance - existing().referBalance) <= 100
+            ) ||
+            // Action: Submit Pending Withdraw Request (balance only drops on Admin approval)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'withdrawHistory', 'lastActiveAt'
+              ]) &&
+              incoming().balance == existing().balance &&
+              incoming().totalIncome == existing().totalIncome &&
+              incoming().referBalance == existing().referBalance
+            )
+          )
+        )
+      );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /withdraws/{withdrawId} {
+      allow get: if isAdmin() && isValidId(withdrawId);
+      allow list: if isAdmin();
+      allow create: if isValidId(withdrawId) && isValidWithdrawRequest(incoming(), withdrawId) && (
+        isAdmin() ||
+        (
+          incoming().status == 'Pending' &&
+          exists(/databases/$(database)/documents/users/$(incoming().userId)) &&
+          get(/databases/$(database)/documents/users/$(incoming().userId)).data.isBlocked == false
+        )
+      );
+      allow update: if isAdmin() && isValidId(withdrawId) && isValidWithdrawRequest(incoming(), withdrawId);
+      allow delete: if isAdmin() && isValidId(withdrawId);
+    }
+  }
+}

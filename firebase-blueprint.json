@@ -1,0 +1,172 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Telegram Mini App user document keyed by Telegram User ID with permanent balance and daily ad reset tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "balance": { "type": "number" },
+        "totalIncome": { "type": "number" },
+        "referBalance": { "type": "number" },
+        "totalWithdraw": { "type": "number" },
+        "dailyAdCount": { "type": "number" },
+        "adsWatchedTotal": { "type": "number" },
+        "lastResetDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "username": { "type": "string", "maxLength": 64 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "firstName": { "type": "string", "maxLength": 80 },
+        "lastName": { "type": "string", "maxLength": 80 },
+        "userAvatar": { "type": "string", "maxLength": 500 },
+        "isTelegramUser": { "type": "boolean" },
+        "isBlocked": { "type": "boolean" },
+        "joinedAt": { "type": "string", "maxLength": 64 },
+        "lastActiveAt": { "type": "string", "maxLength": 64 },
+        "referralsInvited": { "type": "number" },
+        "totalReferrals": { "type": "number" },
+        "activeReferrals": { "type": "number" },
+        "pendingReferrals": { "type": "number" },
+        "referralActivated": { "type": "boolean" },
+        "referredBy": { "type": "string", "maxLength": 64 },
+        "joinedWaincomesite": { "type": "boolean" },
+        "joinedPremiumApps": { "type": "boolean" },
+        "completedTaskIds": { "type": "array" },
+        "taskCompletions": { "type": "object" },
+        "adSlotClaims": { "type": "object" },
+        "bonusTasks": { "type": "array" },
+        "referralsList": { "type": "array" },
+        "withdrawHistory": { "type": "array" }
+      },
+      "required": [
+        "userId",
+        "balance",
+        "totalIncome",
+        "referBalance",
+        "dailyAdCount",
+        "lastResetDate",
+        "username",
+        "joinedAt"
+      ]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Bonus task managed by Admin Panel and shown in Task Center.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "taskType": { "type": "string", "enum": ["Permanent", "Daily", "1 Week", "1 Time Remove"] },
+        "badge": { "type": "string", "maxLength": 40 },
+        "rewardUsdt": { "type": "number" },
+        "url": { "type": "string", "maxLength": 500 },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "enum": ["admin", "user"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "title", "taskType", "rewardUsdt", "url", "active"]
+    },
+    "BotSettings": {
+      "title": "BotSettings",
+      "description": "Bot general, referral, withdrawal, and maintenance settings managed from Admin Panel.",
+      "type": "object",
+      "properties": {
+        "botName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "welcomeTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "welcomeSubtitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "channel1Url": { "type": "string", "maxLength": 300 },
+        "channel2Url": { "type": "string", "maxLength": 300 },
+        "minWithdrawAmount": { "type": "number" },
+        "maxWithdrawAmount": { "type": "number" },
+        "withdrawRequiredAds": { "type": "number" },
+        "withdrawFeePercent": { "type": "number" },
+        "supportUsername": { "type": "string", "maxLength": 80 },
+        "referBonusAmount": { "type": "number" },
+        "referMinAdsWatched": { "type": "number" },
+        "referMinChannelsJoined": { "type": "number" },
+        "referMinTasksCompleted": { "type": "number" },
+        "referBonusType": { "type": "string", "enum": ["instant", "after_activation"] },
+        "maxReferPerUser": { "type": "number" },
+        "referLinkFormat": { "type": "string", "maxLength": 200 },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 500 },
+        "maintenanceAdminId": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["botName", "welcomeTitle", "welcomeSubtitle", "minWithdrawAmount", "supportUsername"]
+    },
+    "AdsConfig": {
+      "title": "AdsConfig",
+      "description": "Premium Ads Slot settings managed from Admin Panel.",
+      "type": "object",
+      "properties": {
+        "premiumAdsEnabled": { "type": "boolean" },
+        "premiumAdsBudget": { "type": "number" },
+        "perAdViewReward": { "type": "number" },
+        "perAdClickReward": { "type": "number" },
+        "dailyAdsLimitPerUser": { "type": "number" },
+        "adsSlotPriceForAdvertiser": { "type": "number" },
+        "monetagLink": { "type": "string", "maxLength": 600 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["premiumAdsEnabled", "premiumAdsBudget", "perAdViewReward", "dailyAdsLimitPerUser"]
+    },
+    "WithdrawRequest": {
+      "title": "WithdrawRequest",
+      "description": "BEP20 USDT withdrawal request created by user and processed by Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "amountUsdt": { "type": "number" },
+        "feePercent": { "type": "number" },
+        "feeUsdt": { "type": "number" },
+        "netAmountUsdt": { "type": "number" },
+        "address": { "type": "string", "minLength": 6, "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Pending", "Completed", "Rejected"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "amountUsdt", "address", "status"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized admin role document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["admin"] }
+      },
+      "required": ["uid", "email", "role"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profile, permanent USDT balance, totalIncome, referBalance, dailyAdCount, and task/ad progress keyed by Telegram User ID."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Admin-managed tasks list fetched in real time by the bot and Admin Panel."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/BotSettings" },
+      "description": "Singleton bot settings document (settings/app)."
+    },
+    "/ads_config/{configId}": {
+      "schema": { "$ref": "#/entities/AdsConfig" },
+      "description": "Singleton Premium Ads configuration document (ads_config/app)."
+    },
+    "/withdraws/{withdrawId}": {
+      "schema": { "$ref": "#/entities/WithdrawRequest" },
+      "description": "User withdrawal requests reviewed and approved/rejected in Admin Panel."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin authorization lookup documents."
+    }
+  }
+}

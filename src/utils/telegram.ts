@@ -165,20 +165,21 @@ function ensureMonetagSdkLoaded(parsed: ParsedMonetagConfig): Promise<void> {
 }
 
 export const DEFAULT_AVATAR = '/src/assets/images/earnmoney_avatar_1795708537961.jpg';
-const GUEST_UID_KEY = 'earnmoney_guest_uid';
+let inMemoryGuestUid: string | null = null;
 
 function getOrCreateGuestUid(): string {
-  try {
-    const existing = window.localStorage.getItem(GUEST_UID_KEY);
-    if (existing && /^[0-9]{6,12}$/.test(existing)) {
-      return existing;
+  if (typeof window !== 'undefined') {
+    const queryUid =
+      new URLSearchParams(window.location.search).get('uid') ||
+      new URLSearchParams(window.location.search).get('tgid');
+    if (queryUid && /^[a-zA-Z0-9_-]{4,64}$/.test(queryUid.trim())) {
+      return queryUid.trim();
     }
-    const generated = String(Math.floor(10000000 + Math.random() * 89999999));
-    window.localStorage.setItem(GUEST_UID_KEY, generated);
-    return generated;
-  } catch {
-    return String(Math.floor(10000000 + Math.random() * 89999999));
   }
+  if (!inMemoryGuestUid) {
+    inMemoryGuestUid = String(Math.floor(10000000 + Math.random() * 89999999));
+  }
+  return inMemoryGuestUid;
 }
 
 function extractReferrerId(startParam?: string): string | undefined {

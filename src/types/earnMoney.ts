@@ -109,15 +109,18 @@ export interface EarnMoneyState {
   isTelegramUser?: boolean;
   joinedAt?: string;
   lastActiveAt?: string;
+  lastResetDate?: string;
   tasksCompletedCount?: number;
   userAvatar: string;
   isBlocked?: boolean;
   referredBy?: string;
   totalBalance: number;
+  balance?: number;
   referBalance: number;
   totalIncome: number;
   totalWithdraw: number;
   dailyAdsCompleted: number;
+  dailyAdCount?: number;
   dailyAdsTotal: number;
   nextSlotNumber: number;
   dailyCeilingUsdt: number;
@@ -140,9 +143,8 @@ export interface EarnMoneyState {
 
 export interface DatabaseConnectionStatus {
   connected: boolean;
-  provider: 'Supabase';
+  provider: 'Firebase Firestore';
   configured: boolean;
-  missingTables?: string[];
   error?: string;
 }
 
