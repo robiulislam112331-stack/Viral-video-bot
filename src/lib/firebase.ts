@@ -1,3 +1,4 @@
+import { getAnalytics, isSupported, type Analytics } from 'firebase/analytics';
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 import {
@@ -57,6 +58,10 @@ export const firebaseConfig: AppletFirebaseConfig = {
     (hasProvisionedAppletConfig ? rawAppletConfig.appId : '') ||
     cleanEnvValue(env.VITE_FIREBASE_APP_ID) ||
     rawAppletConfig.appId,
+  measurementId:
+    (hasProvisionedAppletConfig ? rawAppletConfig.measurementId : '') ||
+    cleanEnvValue(env.VITE_FIREBASE_MEASUREMENT_ID) ||
+    rawAppletConfig.measurementId,
   firestoreDatabaseId:
     (hasProvisionedAppletConfig ? rawAppletConfig.firestoreDatabaseId : '') ||
     cleanEnvValue(env.VITE_FIREBASE_FIRESTORE_DATABASE_ID) ||
@@ -67,6 +72,18 @@ export const ADMIN_EMAIL = 'robiulislam112331@gmail.com';
 export const firestoreDatabaseId = firebaseConfig.firestoreDatabaseId || '(default)';
 
 export const app: FirebaseApp = initializeApp(firebaseConfig);
+export let analytics: Analytics | null = null;
+if (typeof window !== 'undefined' && firebaseConfig.measurementId) {
+  void isSupported()
+    .then((supported) => {
+      if (supported) {
+        analytics = getAnalytics(app);
+      }
+    })
+    .catch(() => {
+      analytics = null;
+    });
+}
 export const auth: Auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
