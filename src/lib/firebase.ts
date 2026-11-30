@@ -1,6 +1,14 @@
 import { getAnalytics, isSupported, type Analytics } from 'firebase/analytics';
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  inMemoryPersistence,
+  setPersistence,
+  type Auth,
+} from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
@@ -87,6 +95,22 @@ if (typeof window !== 'undefined' && firebaseConfig.measurementId) {
 export const auth: Auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export async function ensurePersistentAuthSession(): Promise<void> {
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+  } catch {
+    try {
+      await setPersistence(auth, browserSessionPersistence);
+    } catch {
+      await setPersistence(auth, inMemoryPersistence).catch(() => undefined);
+    }
+  }
+}
+
+if (typeof window !== 'undefined') {
+  void ensurePersistentAuthSession();
+}
 
 function initDb(): Firestore {
   try {

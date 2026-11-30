@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   AlertCircle,
   Ban,
@@ -12,10 +17,12 @@ import {
   Database,
   Edit3,
   Eye,
+  EyeOff,
   LayoutDashboard,
   Loader2,
   Lock,
   LogOut,
+  Mail,
   PlayCircle,
   Plus,
   Power,
@@ -36,7 +43,7 @@ import {
   normalizeTaskType,
   TASK_TYPES,
 } from '../data/defaultEarnMoneyState';
-import { ADMIN_EMAIL, auth, googleProvider, testConnection } from '../lib/firebase';
+import { ADMIN_EMAIL, auth, ensurePersistentAuthSession, testConnection } from '../lib/firebase';
 import {
   adjustUserBalanceInFirestore,
   decideWithdrawalInFirestore,
@@ -111,11 +118,12 @@ export const AdminPanel: React.FC = () => {
   const [authChecked, setAuthChecked] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
+  const [adminEmailInput, setAdminEmailInput] = useState('');
+  const [adminPasswordInput, setAdminPasswordInput] = useState('');
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
 
   const isAuthorizedAdmin = Boolean(
-    firebaseUser &&
-      firebaseUser.emailVerified &&
-      firebaseUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+    firebaseUser && firebaseUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
   );
 
   const [activeTab, setActiveTab] = useState<AdminTab>('settings');
@@ -223,8 +231,19 @@ export const AdminPanel: React.FC = () => {
   const [userSearchQuery, setUserSearchQuery] = useState('');
   const [balanceInputs, setBalanceInputs] = useState<Record<string, string>>({});
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
-  const [selectedUserForDetails, setSelectedUserForDetails] = useState<EarnMoneyState | null>(null);
+  const [selectedUserIdForDetails, setSelectedUserIdForDetails] = useState<string | null>(null);
+  const [userDetailsTab, setUserDetailsTab] = useState<
+    'all' | 'tasks' | 'referrals' | 'withdrawals'
+  >('all');
   const [brokenAvatars, setBrokenAvatars] = useState<Record<string, boolean>>({});
+
+  const selectedUserForDetails = useMemo(
+    () =>
+      selectedUserIdForDetails
+        ? users.find((u) => u.userId === selectedUserIdForDetails) ?? null
+        : null,
+    [users, selectedUserIdForDetails]
+  );
 
   // Withdraw Management State
   const [wdFilter, setWdFilter] = useState<'all' | 'Pending' | 'Completed' | 'Rejected'>('all');
@@ -241,6 +260,183 @@ export const AdminPanel: React.FC = () => {
       };
     });
   }, [rawWithdrawals, users]);
+
+  const selectedUserDetailsSummary = useMemo(() => {
+    if (!selectedUserForDetails) return null;
+
+    // 1. Completed tasks list & task earnings
+    const taskLookup = new Map<string, BonusTaskItem>();
+    for (const t of tasks) {
+      taskLookup.set(t.id, t);
+    }
+    for (const t of selectedUserForDetails.bonusTasks || []) {
+      if (!taskLookup.has(t.id)) {
+        taskLookup.set(t.id, t);
+      }
+    }
+
+    const completionsMap = selectedUserForDetails.taskCompletions || {};
+    const completedIdsSet = new Set<string>(selectedUserForDetails.completedTaskIds || []);
+    for (const key of Object.keys(completionsMap)) {
+      if (!key.endsWith('__count') && !key.endsWith('__earned') && key.trim()) {
+        completedIdsSet.add(key);
+      }
+    }
+
+    const completedTasksList = Array.from(completedIdsSet).map((taskId) => {
+      const meta = taskLookup.get(taskId);
+      const taskTypeLabel = meta
+        ? normalizeTaskType(meta.taskType, meta.badge)
+        : 'Task';
+      const unitReward = meta?.rewardUsdt ?? 0;
+      const rawCount = completionsMap[`${taskId}__count`];
+      const count = typeof rawCount === 'number' && rawCount >= 1 ? Math.floor(rawCount) : 1;
+      const rawEarned = completionsMap[`${taskId}__earned`];
+      const earnedUsdt =
+        typeof rawEarned === 'number' && rawEarned >= 0
+          ? Number(rawEarned.toFixed(4))
+          : Number((unitReward * count).toFixed(4));
+      const lastCompletedAt =
+        typeof completionsMap[taskId] === 'number'
+          ? completionsMap[taskId]
+          : meta?.lastCompletedAt;
+
+      return {
+        id: taskId,
+        title: meta?.title || `Task (${taskId})`,
+        taskType: taskTypeLabel,
+        unitReward,
+        count,
+        earnedUsdt,
+        lastCompletedAt,
+      };
+    });
+
+    completedTasksList.sort((a, b) => (b.lastCompletedAt || 0) - (a.lastCompletedAt || 0));
+
+    const totalTasksCompleted = Math.max(
+      selectedUserForDetails.tasksCompletedCount ?? 0,
+      completedTasksList.reduce((sum, item) => sum + item.count, 0)
+    );
+    const tasksEarnings = Number(
+      completedTasksList.reduce((sum, item) => sum + item.earnedUsdt, 0).toFixed(4)
+    );
+
+    // 2. Referrals list
+    const referralMap = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        username?: string;
+        status: 'Active' | 'Pending';
+        rewardUsdt: number;
+        joinedAt?: string;
+      }
+    >();
+
+    for (const r of selectedUserForDetails.referralsList || []) {
+      const key = String(r.id || '').trim() || `${r.username || 'ref'}_${referralMap.size}`;
+      const cleanRefUser = (r.username || '').replace(/^@+/, '');
+      referralMap.set(key, {
+        id: key,
+        name: cleanRefUser ? `@${cleanRefUser}` : `User ${key}`,
+        username: cleanRefUser || undefined,
+        status: r.status === 'ACTIVE' ? 'Active' : 'Pending',
+        rewardUsdt: typeof r.rewardUsdt === 'number' ? r.rewardUsdt : 0,
+      });
+    }
+
+    for (const candidate of users) {
+      if (candidate.referredBy === selectedUserForDetails.userId) {
+        const existing = referralMap.get(candidate.userId);
+        const isActive = Boolean(candidate.referralActivated);
+        referralMap.set(candidate.userId, {
+          id: candidate.userId,
+          name: getRealDisplayName(candidate),
+          username: candidate.username,
+          status: existing?.status === 'Active' || isActive ? 'Active' : 'Pending',
+          rewardUsdt:
+            existing?.rewardUsdt ??
+            (isActive ? currentConfig.referBonusAmount : 0),
+          joinedAt: candidate.joinedAt,
+        });
+      }
+    }
+
+    const referredUsersList = Array.from(referralMap.values());
+    const totalReferralsCount = Math.max(
+      selectedUserForDetails.totalReferrals || 0,
+      referredUsersList.length
+    );
+
+    // 3. Withdrawals list & total amount
+    const wdMap = new Map<
+      string,
+      {
+        id: string;
+        amountUsdt: number;
+        address: string;
+        date: string;
+        status: 'Pending' | 'Completed' | 'Rejected';
+      }
+    >();
+
+    for (const w of selectedUserForDetails.withdrawHistory || []) {
+      wdMap.set(w.id, {
+        id: w.id,
+        amountUsdt: w.amountUsdt,
+        address: w.address,
+        date: w.date,
+        status: w.status,
+      });
+    }
+    for (const w of withdrawals) {
+      if (w.userId === selectedUserForDetails.userId) {
+        wdMap.set(w.id, {
+          id: w.id,
+          amountUsdt: w.amountUsdt,
+          address: w.address,
+          date: w.date,
+          status: w.status,
+        });
+      }
+    }
+
+    const userWithdrawsList = Array.from(wdMap.values());
+    const nonRejectedWithdrawSum = Number(
+      userWithdrawsList
+        .filter((w) => w.status !== 'Rejected')
+        .reduce((sum, w) => sum + (w.amountUsdt || 0), 0)
+        .toFixed(4)
+    );
+    const totalWithdrawAmount = Math.max(
+      selectedUserForDetails.totalWithdraw || 0,
+      nonRejectedWithdrawSum
+    );
+
+    // 4. Separate earnings breakdown
+    const referralEarnings = Number((selectedUserForDetails.referBalance || 0).toFixed(4));
+    const adsEarnings = Math.max(
+      0,
+      Number(
+        ((selectedUserForDetails.totalIncome || 0) - referralEarnings - tasksEarnings).toFixed(4)
+      )
+    );
+
+    return {
+      completedTasksList,
+      totalTasksCompleted,
+      referredUsersList,
+      totalReferralsCount,
+      userWithdrawsList,
+      totalWithdrawCount: userWithdrawsList.length,
+      totalWithdrawAmount,
+      tasksEarnings,
+      referralEarnings,
+      adsEarnings,
+    };
+  }, [selectedUserForDetails, tasks, users, withdrawals, currentConfig.referBonusAmount]);
 
   const stats = useMemo(() => {
     const pendingWithdrawals = withdrawals.filter((w) => w.status === 'Pending').length;
@@ -409,15 +605,37 @@ export const AdminPanel: React.FC = () => {
     }
   }, [isAuthorizedAdmin, applyConfigToForm, checkFirestoreConnection]);
 
-  const handleGoogleLogin = async () => {
+  const handleAdminEmailLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = adminEmailInput.trim();
+    if (!cleanEmail || !adminPasswordInput) {
+      setAuthError('Enter your admin email and password.');
+      return;
+    }
+
     setAuthLoading(true);
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await ensurePersistentAuthSession();
+      await signInWithEmailAndPassword(auth, cleanEmail, adminPasswordInput);
     } catch (err) {
-      setAuthError(
-        err instanceof Error ? err.message : 'Google Sign-In failed. Please try again.'
-      );
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: string }).code || '')
+          : '';
+      if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/user-not-found' ||
+        code === 'auth/wrong-password'
+      ) {
+        setAuthError('Invalid admin email or password.');
+      } else if (code === 'auth/operation-not-allowed') {
+        setAuthError('Enable Email/Password sign-in in Firebase Console Authentication.');
+      } else {
+        setAuthError(
+          err instanceof Error ? err.message : 'Admin login failed. Please try again.'
+        );
+      }
     } finally {
       setAuthLoading(false);
     }
@@ -791,11 +1009,75 @@ export const AdminPanel: React.FC = () => {
               </button>
             </div>
           ) : (
-            <div className="space-y-4">
+            <form onSubmit={(e) => void handleAdminEmailLogin(e)} className="space-y-4">
               <p className="text-xs leading-relaxed text-zinc-400">
-                Sign in with your authorized Google Admin account to manage live Firebase Firestore
-                settings, tasks, Telegram users, and BEP20 withdrawals.
+                Sign in with your administrator Email and Password to manage live Firebase
+                Firestore settings, tasks, users, and BEP20 withdrawals.
               </p>
+
+              <div>
+                <label
+                  htmlFor="admin-login-email"
+                  className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                >
+                  Admin Email
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="admin-login-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={adminEmailInput}
+                    disabled={authLoading}
+                    onChange={(e) => {
+                      setAdminEmailInput(e.target.value);
+                      if (authError) setAuthError(null);
+                    }}
+                    placeholder="admin@example.com"
+                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none text-sm text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="admin-login-password"
+                  className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                >
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="admin-login-password"
+                    type={showAdminPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={adminPasswordInput}
+                    disabled={authLoading}
+                    onChange={(e) => {
+                      setAdminPasswordInput(e.target.value);
+                      if (authError) setAuthError(null);
+                    }}
+                    placeholder="Enter admin password"
+                    className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none text-sm text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminPassword((prev) => !prev)}
+                    aria-label={showAdminPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-200"
+                  >
+                    {showAdminPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
 
               {authError && (
                 <div className="flex items-center gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
@@ -805,9 +1087,8 @@ export const AdminPanel: React.FC = () => {
               )}
 
               <button
-                type="button"
+                type="submit"
                 disabled={authLoading}
-                onClick={() => void handleGoogleLogin()}
                 className="w-full py-3.5 rounded-xl bg-[#00944A] hover:bg-[#00A854] disabled:opacity-50 font-bold text-sm text-white transition-all flex items-center justify-center gap-2"
               >
                 {authLoading ? (
@@ -815,9 +1096,9 @@ export const AdminPanel: React.FC = () => {
                 ) : (
                   <ShieldCheck className="w-4 h-4" />
                 )}
-                <span>Sign In with Google</span>
+                <span>{authLoading ? 'Signing in...' : 'Login to Admin Panel'}</span>
               </button>
-            </div>
+            </form>
           )}
 
           <div className="pt-4 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-500">
@@ -2429,10 +2710,14 @@ export const AdminPanel: React.FC = () => {
                   return (
                     <div
                       key={user.userId}
-                      className={`rounded-2xl border p-4 space-y-3.5 ${
+                      onClick={() => {
+                        setSelectedUserIdForDetails(user.userId);
+                        setUserDetailsTab('all');
+                      }}
+                      className={`rounded-2xl border p-4 space-y-3.5 cursor-pointer transition-colors ${
                         user.isBlocked
-                          ? 'border-red-500/40 bg-red-950/10'
-                          : 'border-zinc-800/90 bg-[#0E1512]'
+                          ? 'border-red-500/40 bg-red-950/10 hover:border-red-400/60'
+                          : 'border-zinc-800/90 bg-[#0E1512] hover:border-emerald-500/40'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -2479,10 +2764,16 @@ export const AdminPanel: React.FC = () => {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div
+                          className="flex items-center gap-1.5 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <button
                             type="button"
-                            onClick={() => setSelectedUserForDetails(user)}
+                            onClick={() => {
+                              setSelectedUserIdForDetails(user.userId);
+                              setUserDetailsTab('all');
+                            }}
                             className="px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-zinc-500 text-xs font-bold text-zinc-200 flex items-center gap-1"
                           >
                             <Eye className="w-3.5 h-3.5" />
@@ -2560,7 +2851,10 @@ export const AdminPanel: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div
+                        className="flex items-center gap-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="relative flex-1">
                           <Coins className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
@@ -2718,14 +3012,19 @@ export const AdminPanel: React.FC = () => {
         )}
       </main>
 
-      {selectedUserForDetails && (
+      {selectedUserForDetails && selectedUserDetailsSummary && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Telegram User Details"
+          onClick={() => setSelectedUserIdForDetails(null)}
         >
-          <div className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-[#0E1512] p-5 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl">
+          <div
+            className="w-full max-w-2xl rounded-2xl border border-zinc-800 bg-[#0E1512] p-5 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header: Avatar, User Name, Telegram ID, Status */}
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 {selectedUserForDetails.userAvatar &&
@@ -2765,14 +3064,14 @@ export const AdminPanel: React.FC = () => {
                     {selectedUserForDetails.username
                       ? `@${selectedUserForDetails.username.replace(/^@+/, '')}`
                       : 'No Username'}{' '}
-                    &middot; ID: {selectedUserForDetails.userId}
+                    &middot; Telegram ID: {selectedUserForDetails.userId}
                   </p>
                 </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => setSelectedUserForDetails(null)}
+                onClick={() => setSelectedUserIdForDetails(null)}
                 className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white"
                 aria-label="Close details"
               >
@@ -2780,151 +3079,317 @@ export const AdminPanel: React.FC = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
+            {/* 1. User Identity, Balance & Joined Date */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
               <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3">
-                <p className="text-[10px] text-zinc-500">First Name / Last Name</p>
-                <p className="font-semibold text-white mt-0.5">
-                  {selectedUserForDetails.firstName || '—'} /{' '}
-                  {selectedUserForDetails.lastName || '—'}
+                <p className="text-[10px] text-zinc-500">User Name</p>
+                <p className="font-semibold text-white mt-0.5 truncate">
+                  {getRealDisplayName(selectedUserForDetails)}
                 </p>
               </div>
               <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3">
-                <p className="text-[10px] text-zinc-500">Telegram Username</p>
-                <p className="font-semibold text-emerald-300 mt-0.5">
-                  {selectedUserForDetails.username
-                    ? `@${selectedUserForDetails.username.replace(/^@+/, '')}`
-                    : 'No Username'}
+                <p className="text-[10px] text-zinc-500">Telegram ID</p>
+                <p className="font-mono font-semibold text-emerald-300 mt-0.5 truncate">
+                  {selectedUserForDetails.userId}
                 </p>
               </div>
               <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3">
-                <p className="text-[10px] text-zinc-500">Join Date &amp; Time</p>
-                <p className="font-semibold text-zinc-200 mt-0.5">
-                  {formatDateTime(selectedUserForDetails.joinedAt)}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3">
-                <p className="text-[10px] text-zinc-500">Last Active</p>
-                <p className="font-semibold text-zinc-200 mt-0.5">
-                  {formatDateTime(selectedUserForDetails.lastActiveAt)}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2.5 text-xs">
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3">
-                <p className="text-[10px] text-zinc-500">Balance</p>
+                <p className="text-[10px] text-zinc-500">Current Balance</p>
                 <p className="font-mono font-bold text-emerald-400 mt-0.5">
                   {selectedUserForDetails.totalBalance.toFixed(4)} USDT
                 </p>
               </div>
               <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3">
-                <p className="text-[10px] text-zinc-500">Total Income</p>
-                <p className="font-mono font-bold text-white mt-0.5">
-                  {selectedUserForDetails.totalIncome.toFixed(4)} USDT
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3">
-                <p className="text-[10px] text-zinc-500">Total Withdrawn</p>
-                <p className="font-mono font-bold text-zinc-300 mt-0.5">
-                  {selectedUserForDetails.totalWithdraw.toFixed(4)} USDT
+                <p className="text-[10px] text-zinc-500">Joined Date</p>
+                <p className="font-semibold text-zinc-200 mt-0.5">
+                  {formatDateTime(selectedUserForDetails.joinedAt)}
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-2.5">
-                <p className="text-[10px] text-zinc-500">Ads Today</p>
-                <p className="font-mono font-bold text-white mt-0.5">
-                  {selectedUserForDetails.dailyAdsCompleted} / {selectedUserForDetails.dailyAdsTotal}
+            {/* 6. Earnings Breakdown + 5. Total Ads Watched + KPI Totals */}
+            <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                  Earnings Breakdown &amp; Activity Totals
                 </p>
+                <span className="font-mono text-xs font-bold text-white">
+                  Total Income: {selectedUserForDetails.totalIncome.toFixed(4)} USDT
+                </span>
               </div>
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-2.5">
-                <p className="text-[10px] text-zinc-500">Total Ads</p>
-                <p className="font-mono font-bold text-white mt-0.5">
-                  {selectedUserForDetails.adsWatchedTotal}
-                </p>
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <div className="rounded-lg bg-[#0E1512] border border-emerald-500/20 p-2.5">
+                  <p className="text-[10px] text-zinc-400">Tasks Earnings</p>
+                  <p className="font-mono font-bold text-emerald-400 mt-0.5 tabular-nums">
+                    {selectedUserDetailsSummary.tasksEarnings.toFixed(4)} USDT
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[#0E1512] border border-emerald-500/20 p-2.5">
+                  <p className="text-[10px] text-zinc-400">Referral Earnings</p>
+                  <p className="font-mono font-bold text-emerald-300 mt-0.5 tabular-nums">
+                    {selectedUserDetailsSummary.referralEarnings.toFixed(4)} USDT
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[#0E1512] border border-emerald-500/20 p-2.5">
+                  <p className="text-[10px] text-zinc-400">Ads Earnings</p>
+                  <p className="font-mono font-bold text-white mt-0.5 tabular-nums">
+                    {selectedUserDetailsSummary.adsEarnings.toFixed(4)} USDT
+                  </p>
+                </div>
               </div>
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-2.5">
-                <p className="text-[10px] text-zinc-500">Tasks Completed</p>
-                <p className="font-mono font-bold text-emerald-300 mt-0.5">
-                  {selectedUserForDetails.tasksCompletedCount ??
-                    selectedUserForDetails.completedTaskIds?.length ??
-                    0}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-2.5">
-                <p className="text-[10px] text-zinc-500">Referrals</p>
-                <p className="font-mono font-bold text-white mt-0.5">
-                  {selectedUserForDetails.totalReferrals} ({selectedUserForDetails.activeReferrals}{' '}
-                  active)
-                </p>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs pt-1">
+                <div className="rounded-lg bg-[#0E1512] border border-zinc-800/80 p-2.5">
+                  <p className="text-[10px] text-zinc-500">Total Tasks Completed</p>
+                  <p className="font-mono font-bold text-emerald-300 mt-0.5">
+                    {selectedUserDetailsSummary.totalTasksCompleted}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[#0E1512] border border-zinc-800/80 p-2.5">
+                  <p className="text-[10px] text-zinc-500">Total Referrals</p>
+                  <p className="font-mono font-bold text-white mt-0.5">
+                    {selectedUserDetailsSummary.totalReferralsCount}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[#0E1512] border border-zinc-800/80 p-2.5">
+                  <p className="text-[10px] text-zinc-500">Total Withdraws</p>
+                  <p className="font-mono font-bold text-white mt-0.5">
+                    {selectedUserDetailsSummary.totalWithdrawCount} ({selectedUserDetailsSummary.totalWithdrawAmount.toFixed(2)} USDT)
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[#0E1512] border border-zinc-800/80 p-2.5">
+                  <p className="text-[10px] text-zinc-500">Total Ads Watched</p>
+                  <p className="font-mono font-bold text-white mt-0.5">
+                    {selectedUserForDetails.adsWatchedTotal}{' '}
+                    <span className="text-[10px] text-zinc-400">
+                      ({selectedUserForDetails.dailyAdsCompleted}/{selectedUserForDetails.dailyAdsTotal} today)
+                    </span>
+                  </p>
+                </div>
               </div>
             </div>
 
-            <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3 text-xs space-y-1.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                Channel Verification &amp; Referrer
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
-                    selectedUserForDetails.joinedWaincomesite
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'bg-zinc-900 text-zinc-400'
+            {/* Profile Section Tabs */}
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-zinc-800 pb-2">
+              {(
+                [
+                  { id: 'all', label: 'All Sections' },
+                  {
+                    id: 'tasks',
+                    label: `Tasks (${selectedUserDetailsSummary.totalTasksCompleted})`,
+                  },
+                  {
+                    id: 'referrals',
+                    label: `Referrals (${selectedUserDetailsSummary.totalReferralsCount})`,
+                  },
+                  {
+                    id: 'withdrawals',
+                    label: `Withdraws (${selectedUserDetailsSummary.totalWithdrawCount})`,
+                  },
+                ] as const
+              ).map((tabItem) => (
+                <button
+                  key={tabItem.id}
+                  type="button"
+                  onClick={() => setUserDetailsTab(tabItem.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    userDetailsTab === tabItem.id
+                      ? 'bg-[#00944A] text-white'
+                      : 'bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white'
                   }`}
                 >
-                  Channel 1: {selectedUserForDetails.joinedWaincomesite ? 'Joined' : 'Not Joined'}
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
-                    selectedUserForDetails.joinedPremiumApps
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'bg-zinc-900 text-zinc-400'
-                  }`}
-                >
-                  Channel 2: {selectedUserForDetails.joinedPremiumApps ? 'Joined' : 'Not Joined'}
-                </span>
-                {selectedUserForDetails.referredBy && (
-                  <span className="px-2 py-0.5 rounded-md bg-zinc-900 text-zinc-300 font-mono text-[11px]">
-                    Referred By: {selectedUserForDetails.referredBy}
+                  {tabItem.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Section: Account Meta (Visible in All Sections) */}
+            {userDetailsTab === 'all' && (
+              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3 text-xs space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+                  <span>
+                    Last Active:{' '}
+                    <strong className="text-zinc-200">
+                      {formatDateTime(selectedUserForDetails.lastActiveAt)}
+                    </strong>
                   </span>
+                  {selectedUserForDetails.referredBy && (
+                    <span className="font-mono text-zinc-300">
+                      Referred By: {selectedUserForDetails.referredBy}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                      selectedUserForDetails.joinedWaincomesite
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : 'bg-zinc-900 text-zinc-400'
+                    }`}
+                  >
+                    Channel 1: {selectedUserForDetails.joinedWaincomesite ? 'Joined' : 'Not Joined'}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                      selectedUserForDetails.joinedPremiumApps
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : 'bg-zinc-900 text-zinc-400'
+                    }`}
+                  >
+                    Channel 2: {selectedUserForDetails.joinedPremiumApps ? 'Joined' : 'Not Joined'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* 2. Tasks Completed Section */}
+            {(userDetailsTab === 'all' || userDetailsTab === 'tasks') && (
+              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3 text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    Total Tasks Completed: {selectedUserDetailsSummary.totalTasksCompleted}
+                  </p>
+                  <span className="font-mono text-[11px] font-bold text-emerald-400">
+                    +{selectedUserDetailsSummary.tasksEarnings.toFixed(4)} USDT
+                  </span>
+                </div>
+                {selectedUserDetailsSummary.completedTasksList.length === 0 ? (
+                  <p className="text-zinc-500">No tasks completed yet.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                    {selectedUserDetailsSummary.completedTasksList.map((taskItem) => (
+                      <div
+                        key={taskItem.id}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-[#0E1512] border border-zinc-800/70 px-2.5 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-semibold text-white truncate">
+                              {taskItem.title}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-bold">
+                              {taskItem.taskType}
+                            </span>
+                            {taskItem.count > 1 && (
+                              <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 font-mono text-[10px] font-bold">
+                                x{taskItem.count}
+                              </span>
+                            )}
+                          </div>
+                          {taskItem.lastCompletedAt && (
+                            <p className="text-[10px] text-zinc-500 mt-0.5">
+                              Last completed: {formatDateTime(new Date(taskItem.lastCompletedAt).toISOString())}
+                            </p>
+                          )}
+                        </div>
+                        <span className="font-mono font-bold text-emerald-400 shrink-0">
+                          +{taskItem.earnedUsdt.toFixed(2)} USDT
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
-            </div>
+            )}
 
-            <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3 text-xs space-y-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                Withdrawals ({selectedUserForDetails.withdrawHistory?.length || 0})
-              </p>
-              {!selectedUserForDetails.withdrawHistory ||
-              selectedUserForDetails.withdrawHistory.length === 0 ? (
-                <p className="text-zinc-500">No withdrawal requests yet.</p>
-              ) : (
-                <div className="space-y-1.5 max-h-36 overflow-y-auto">
-                  {selectedUserForDetails.withdrawHistory.map((w) => (
-                    <div
-                      key={w.id}
-                      className="flex items-center justify-between gap-2 rounded-lg bg-[#0E1512] border border-zinc-800/70 px-2.5 py-1.5"
-                    >
-                      <span className="font-mono font-bold text-white">
-                        {w.amountUsdt.toFixed(2)} USDT &middot; {w.address}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          w.status === 'Pending'
-                            ? 'bg-amber-500/20 text-amber-300'
-                            : w.status === 'Completed'
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-red-500/20 text-red-300'
-                        }`}
-                      >
-                        {w.status}
-                      </span>
-                    </div>
-                  ))}
+            {/* 3. Referrals Section */}
+            {(userDetailsTab === 'all' || userDetailsTab === 'referrals') && (
+              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3 text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    Total Referrals: {selectedUserDetailsSummary.totalReferralsCount}
+                  </p>
+                  <span className="font-mono text-[11px] font-bold text-emerald-300">
+                    +{selectedUserDetailsSummary.referralEarnings.toFixed(4)} USDT
+                  </span>
                 </div>
-              )}
-            </div>
+                {selectedUserDetailsSummary.referredUsersList.length === 0 ? (
+                  <p className="text-zinc-500">No referred users yet.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                    {selectedUserDetailsSummary.referredUsersList.map((refUser) => (
+                      <div
+                        key={refUser.id}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-[#0E1512] border border-zinc-800/70 px-2.5 py-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-white truncate">
+                            {refUser.name}{' '}
+                            {refUser.username && (
+                              <span className="text-emerald-300 font-normal">
+                                (@{refUser.username.replace(/^@+/, '')})
+                              </span>
+                            )}
+                          </p>
+                          <p className="font-mono text-[10px] text-zinc-400">
+                            ID: {refUser.id}
+                            {refUser.joinedAt ? ` · Joined ${formatDateTime(refUser.joinedAt)}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono text-[11px] font-bold text-emerald-400">
+                            +{refUser.rewardUsdt.toFixed(2)} USDT
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              refUser.status === 'Active'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                          >
+                            {refUser.status}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 4. Withdrawals Section */}
+            {(userDetailsTab === 'all' || userDetailsTab === 'withdrawals') && (
+              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3 text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    Total Withdraws: {selectedUserDetailsSummary.totalWithdrawCount}
+                  </p>
+                  <span className="font-mono text-[11px] font-bold text-white">
+                    Total Amount: {selectedUserDetailsSummary.totalWithdrawAmount.toFixed(4)} USDT
+                  </span>
+                </div>
+                {selectedUserDetailsSummary.userWithdrawsList.length === 0 ? (
+                  <p className="text-zinc-500">No withdrawal requests yet.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                    {selectedUserDetailsSummary.userWithdrawsList.map((w) => (
+                      <div
+                        key={w.id}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-[#0E1512] border border-zinc-800/70 px-2.5 py-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-mono font-bold text-white truncate">
+                            {w.amountUsdt.toFixed(2)} USDT &middot; {w.address}
+                          </p>
+                          <p className="text-[10px] text-zinc-500">{w.date}</p>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                            w.status === 'Pending'
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : w.status === 'Completed'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-red-500/20 text-red-300'
+                          }`}
+                        >
+                          {w.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

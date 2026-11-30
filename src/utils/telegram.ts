@@ -165,6 +165,7 @@ function ensureMonetagSdkLoaded(parsed: ParsedMonetagConfig): Promise<void> {
 }
 
 export const DEFAULT_AVATAR = '/src/assets/images/earnmoney_avatar_1795708537961.jpg';
+const GUEST_UID_STORAGE_KEY = 'earnmoney_guest_uid';
 let inMemoryGuestUid: string | null = null;
 
 function getOrCreateGuestUid(): string {
@@ -175,9 +176,24 @@ function getOrCreateGuestUid(): string {
     if (queryUid && /^[a-zA-Z0-9_-]{4,64}$/.test(queryUid.trim())) {
       return queryUid.trim();
     }
+    try {
+      const saved = window.localStorage.getItem(GUEST_UID_STORAGE_KEY);
+      if (saved && /^[a-zA-Z0-9_-]{4,64}$/.test(saved.trim())) {
+        return saved.trim();
+      }
+    } catch {
+      // ignore storage restrictions
+    }
   }
   if (!inMemoryGuestUid) {
     inMemoryGuestUid = String(Math.floor(10000000 + Math.random() * 89999999));
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(GUEST_UID_STORAGE_KEY, inMemoryGuestUid);
+      } catch {
+        // ignore storage restrictions
+      }
+    }
   }
   return inMemoryGuestUid;
 }

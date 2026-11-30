@@ -22,6 +22,7 @@ export interface BonusTaskItem {
   rewardUsdt: number;
   url?: string;
   completed: boolean;
+  lastCompletedAt?: number;
   active?: boolean;
   createdBy?: 'admin' | 'user';
 }

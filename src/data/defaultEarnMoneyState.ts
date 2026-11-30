@@ -24,29 +24,53 @@ export function normalizeTaskType(rawType?: string, rawBadge?: string): TaskType
 }
 
 export function getTaskCooldownMs(taskType: TaskType): number {
-  if (taskType === 'Permanent' || taskType === '1 Time Remove') return Number.POSITIVE_INFINITY;
+  if (taskType === '1 Time Remove') return Number.POSITIVE_INFINITY;
   if (taskType === '1 Week') return WEEK_MS;
+  // Both 'Permanent' and 'Daily' repeat on a 24-hour cooldown
   return DAY_MS;
 }
 
+export function getTaskRemainingCooldownMs(
+  task: Pick<BonusTaskItem, 'id' | 'taskType' | 'badge' | 'completed' | 'lastCompletedAt'>,
+  state: Pick<EarnMoneyState, 'completedTaskIds' | 'taskCompletions'>,
+  now = Date.now()
+): number {
+  const resolvedType = normalizeTaskType(task.taskType, task.badge);
+  if (resolvedType === '1 Time Remove') return 0;
+
+  const rawCompletedAt = state.taskCompletions?.[task.id] ?? task.lastCompletedAt;
+  if (typeof rawCompletedAt === 'number' && Number.isFinite(rawCompletedAt) && rawCompletedAt > 0) {
+    const cooldownMs = getTaskCooldownMs(resolvedType);
+    const remaining = cooldownMs - (now - rawCompletedAt);
+    return remaining > 0 ? remaining : 0;
+  }
+  return 0;
+}
+
+export function formatCooldownRemaining(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '0h 00m';
+  const totalMinutes = Math.floor(Math.max(0, ms - 1) / 60000);
+  if (totalMinutes <= 0) return '0h 01m';
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return `${hours}h ${String(mins).padStart(2, '0')}m`;
+}
+
 export function isTaskCompletedForUser(
-  task: Pick<BonusTaskItem, 'id' | 'taskType' | 'badge' | 'completed'>,
+  task: Pick<BonusTaskItem, 'id' | 'taskType' | 'badge' | 'completed' | 'lastCompletedAt'>,
   state: Pick<EarnMoneyState, 'completedTaskIds' | 'taskCompletions'>,
   now = Date.now()
 ): boolean {
   const resolvedType = normalizeTaskType(task.taskType, task.badge);
-  const completedAt = state.taskCompletions?.[task.id];
+  const completedAt = state.taskCompletions?.[task.id] ?? task.lastCompletedAt;
   if (typeof completedAt === 'number' && Number.isFinite(completedAt) && completedAt > 0) {
-    if (resolvedType === 'Permanent' || resolvedType === '1 Time Remove') return true;
+    if (resolvedType === '1 Time Remove') return true;
     return now - completedAt < getTaskCooldownMs(resolvedType);
   }
-  if (
-    (resolvedType === 'Permanent' || resolvedType === '1 Time Remove') &&
-    state.completedTaskIds?.includes(task.id)
-  ) {
-    return true;
+  if (resolvedType === '1 Time Remove') {
+    return Boolean(task.completed) || Boolean(state.completedTaskIds?.includes(task.id));
   }
-  return Boolean(task.completed);
+  return false;
 }
 
 export const DEFAULT_MONETAG_LINK =

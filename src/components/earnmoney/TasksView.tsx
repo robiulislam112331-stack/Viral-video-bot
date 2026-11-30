@@ -1,6 +1,8 @@
-import React from 'react';
-import { Flame, PlayCircle, PlusCircle, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Clock, Flame, PlayCircle, PlusCircle, ShieldCheck } from 'lucide-react';
 import {
+  formatCooldownRemaining,
+  getTaskRemainingCooldownMs,
   isTaskCompletedForUser,
   normalizeTaskType,
 } from '../../data/defaultEarnMoneyState';
@@ -24,10 +26,25 @@ export const TasksView: React.FC<TasksViewProps> = ({
   onOpenModal,
   onCompleteBonusTask,
 }) => {
-  const visibleTasks = state.bonusTasks.filter(
-    (t) => t.active !== false && !isTaskCompletedForUser(t, state)
-  );
-  const availableTasksCount = visibleTasks.length;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 10000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const visibleTasks = state.bonusTasks.filter((t) => {
+    if (t.active === false) return false;
+    const taskType = normalizeTaskType(t.taskType, t.badge);
+    if (taskType === 'Permanent') return true;
+    return !isTaskCompletedForUser(t, state, nowMs);
+  });
+
+  const availableTasksCount = visibleTasks.filter(
+    (t) => !isTaskCompletedForUser(t, state, nowMs)
+  ).length;
   const dailyTotal = Math.max(
     1,
     Number(config.dailyAdsLimitPerUser) || Number(state.dailyAdsTotal) || 1
@@ -115,11 +132,18 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
           {visibleTasks.map((task) => {
+            const taskType = normalizeTaskType(task.taskType, task.badge);
             const displayBadge =
-              task.createdBy === 'user'
-                ? task.badge || 'Community'
-                : normalizeTaskType(task.taskType, task.badge);
-            const isDone = task.completed || isTaskCompletedForUser(task, state);
+              task.createdBy === 'user' ? task.badge || 'Community' : taskType;
+            const isDone = isTaskCompletedForUser(task, state, nowMs);
+            const remainingMs = isDone
+              ? getTaskRemainingCooldownMs(task, state, nowMs)
+              : 0;
+            const countdownLabel =
+              isDone && remainingMs > 0
+                ? `COMPLETED - Next in ${formatCooldownRemaining(remainingMs)}`
+                : null;
+
             return (
               <article
                 key={task.id}
@@ -141,13 +165,25 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     <p className="mt-0.5 font-mono text-xs font-bold text-[#00944A] tabular-nums">
                       +{task.rewardUsdt.toFixed(2)} USDT
                     </p>
+                    {countdownLabel && (
+                      <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 tabular-nums">
+                        <Clock className="h-3 w-3 shrink-0" />
+                        <span>{countdownLabel}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 {isDone ? (
-                  <span className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-[20px] bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-[#00944A]">
-                    <span>Completed ✅</span>
-                  </span>
+                  <button
+                    type="button"
+                    disabled
+                    aria-disabled="true"
+                    title={countdownLabel || 'Completed'}
+                    className="inline-flex min-h-[42px] shrink-0 cursor-not-allowed items-center gap-1.5 rounded-[20px] border border-slate-200 bg-slate-100 px-3.5 py-2 text-xs font-extrabold text-slate-400"
+                  >
+                    <span>{countdownLabel ? 'Claim' : 'Completed ✅'}</span>
+                  </button>
                 ) : (
                   <button
                     type="button"

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Copy, Menu } from 'lucide-react';
 import { DEFAULT_AVATAR } from '../../utils/telegram';
 
@@ -19,6 +19,10 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [imgSrc, setImgSrc] = useState(userAvatar || DEFAULT_AVATAR);
+
+  useEffect(() => {
+    setImgSrc(userAvatar || DEFAULT_AVATAR);
+  }, [userAvatar]);
 
   const handleCopyId = async () => {
     try {

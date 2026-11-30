@@ -284,19 +284,22 @@ export function normalizeUserDocToEarnMoneyState(
     .filter((t) => t.active !== false)
     .map((t) => {
       const taskType = normalizeTaskType(t.taskType, t.badge);
+      const lastCompletedAt =
+        typeof taskCompletions[t.id] === 'number' ? taskCompletions[t.id] : undefined;
       return {
         ...t,
         taskType,
         badge: taskType,
+        lastCompletedAt,
         completed: isTaskCompletedForUser(
-          { ...t, taskType, badge: taskType, completed: false },
+          { ...t, taskType, badge: taskType, completed: false, lastCompletedAt },
           userSnapshot,
           now
         ),
         createdBy: 'admin' as const,
       };
     })
-    .filter((t) => !t.completed);
+    .filter((t) => t.taskType === 'Permanent' || !t.completed);
 
   const rawCustomTasks = Array.isArray(raw.bonusTasks)
     ? (raw.bonusTasks as BonusTaskItem[])
@@ -305,16 +308,28 @@ export function normalizeUserDocToEarnMoneyState(
     .filter((t) => t && t.createdBy === 'user')
     .map((t) => {
       const taskType = normalizeTaskType(t.taskType, 'Permanent');
+      const lastCompletedAt =
+        typeof taskCompletions[t.id] === 'number'
+          ? taskCompletions[t.id]
+          : typeof t.lastCompletedAt === 'number'
+            ? t.lastCompletedAt
+            : undefined;
       const done =
-        Boolean(t.completed) ||
-        isTaskCompletedForUser(
-          { ...t, taskType, badge: t.badge || 'Community' },
-          userSnapshot,
-          now
-        );
-      return { ...t, taskType, completed: done };
+        taskType === '1 Time Remove'
+          ? Boolean(t.completed) ||
+            isTaskCompletedForUser(
+              { ...t, taskType, badge: t.badge || 'Community', lastCompletedAt },
+              userSnapshot,
+              now
+            )
+          : isTaskCompletedForUser(
+              { ...t, taskType, badge: t.badge || 'Community', completed: false, lastCompletedAt },
+              userSnapshot,
+              now
+            );
+      return { ...t, taskType, lastCompletedAt, completed: done };
     })
-    .filter((t) => !t.completed);
+    .filter((t) => t.taskType === 'Permanent' || !t.completed);
 
   const referralsList = Array.isArray(raw.referralsList)
     ? (raw.referralsList as ReferralItem[])
@@ -345,6 +360,11 @@ export function normalizeUserDocToEarnMoneyState(
   const joinedWaincomesite = Boolean(raw.joinedWaincomesite);
   const joinedPremiumApps = Boolean(raw.joinedPremiumApps);
 
+  const totalCompletionsFromMap = completedTaskIds.reduce((sum, id) => {
+    const c = taskCompletions[`${id}__count`];
+    return sum + (typeof c === 'number' && c >= 1 ? Math.floor(c) : 1);
+  }, 0);
+
   const state: EarnMoneyState = {
     userId,
     userName,
@@ -355,7 +375,7 @@ export function normalizeUserDocToEarnMoneyState(
     joinedAt: typeof raw.joinedAt === 'string' ? raw.joinedAt : new Date().toISOString(),
     lastActiveAt: typeof raw.lastActiveAt === 'string' ? raw.lastActiveAt : new Date().toISOString(),
     lastResetDate: today,
-    tasksCompletedCount: completedTaskIds.length,
+    tasksCompletedCount: Math.max(completedTaskIds.length, totalCompletionsFromMap),
     userAvatar,
     isBlocked: Boolean(raw.isBlocked),
     referredBy: typeof raw.referredBy === 'string' && raw.referredBy ? raw.referredBy : undefined,
@@ -542,7 +562,7 @@ export async function ensureUserDocInFirestore(
       });
     }
 
-    // Sync latest Telegram profile fields cleanly without touching balances
+    // Sync latest Telegram / Firebase Auth profile fields cleanly without touching balances
     const profilePatch: Record<string, unknown> = {
       lastActiveAt: nowIso,
     };
@@ -553,6 +573,16 @@ export async function ensureUserDocInFirestore(
       }
       if (tgUser.firstName) profilePatch.firstName = tgUser.firstName.slice(0, 80);
       if (tgUser.lastName) profilePatch.lastName = tgUser.lastName.slice(0, 80);
+      if (tgUser.name && tgUser.name !== 'Preview Guest' && tgUser.name !== 'Earn Money User') {
+        profilePatch.userName = tgUser.name.slice(0, 120);
+      }
+      if (tgUser.avatarUrl) {
+        profilePatch.userAvatar = tgUser.avatarUrl.slice(0, 500);
+      }
+    } else {
+      if (tgUser.username) {
+        profilePatch.username = tgUser.username.replace(/^@+/, '').slice(0, 64);
+      }
       if (tgUser.name && tgUser.name !== 'Preview Guest' && tgUser.name !== 'Earn Money User') {
         profilePatch.userName = tgUser.name.slice(0, 120);
       }
@@ -800,6 +830,21 @@ export async function completeTaskInFirestore(params: {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   const safeReward = Number(Math.min(100, Math.max(0, task.rewardUsdt)).toFixed(4));
+  const resolvedType = normalizeTaskType(task.taskType, task.badge);
+  const prevCountRaw = currentState.taskCompletions?.[`${task.id}__count`];
+  const prevCount =
+    typeof prevCountRaw === 'number' && prevCountRaw >= 1
+      ? Math.floor(prevCountRaw)
+      : currentState.completedTaskIds?.includes(task.id)
+        ? 1
+        : 0;
+  const prevEarnedRaw = currentState.taskCompletions?.[`${task.id}__earned`];
+  const prevEarned =
+    typeof prevEarnedRaw === 'number' && prevEarnedRaw >= 0
+      ? prevEarnedRaw
+      : currentState.completedTaskIds?.includes(task.id)
+        ? safeReward
+        : 0;
 
   try {
     const updatePayload: Record<string, unknown> = {
@@ -807,13 +852,23 @@ export async function completeTaskInFirestore(params: {
       totalIncome: increment(safeReward),
       completedTaskIds: arrayUnion(task.id),
       [`taskCompletions.${task.id}`]: now,
+      [`taskCompletions.${task.id}__count`]: prevCount + 1,
+      [`taskCompletions.${task.id}__earned`]: Number((prevEarned + safeReward).toFixed(4)),
       lastActiveAt: nowIso,
     };
 
     if (task.createdBy === 'user') {
       const nextCustom = (currentState.bonusTasks || [])
         .filter((t) => t.createdBy === 'user')
-        .map((t) => (t.id === task.id ? { ...t, completed: true } : t));
+        .map((t) =>
+          t.id === task.id
+            ? {
+                ...t,
+                lastCompletedAt: now,
+                completed: resolvedType === '1 Time Remove',
+              }
+            : t
+        );
       updatePayload.bonusTasks = nextCustom;
     }
 

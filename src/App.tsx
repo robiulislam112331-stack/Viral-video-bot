@@ -38,11 +38,81 @@ import type {
 } from './types/earnMoney';
 import { initTelegramWebApp, openExternalTelegramLink } from './utils/telegram';
 
+function getLocalUserStateKey(uid: string): string {
+  return `earnmoney_user_state_${uid}`;
+}
+
+function loadLocalUserState(
+  uid: string,
+  name: string,
+  avatarUrl: string,
+  config: EarnMoneyConfig
+): EarnMoneyState {
+  const base = createInitialEarnMoneyState(uid, name, avatarUrl, config);
+  if (typeof window === 'undefined') return base;
+  try {
+    const raw = window.localStorage.getItem(getLocalUserStateKey(uid));
+    if (!raw) return base;
+    const parsed = JSON.parse(raw) as Partial<EarnMoneyState>;
+    if (!parsed || typeof parsed !== 'object') return base;
+    const today = new Date().toISOString().slice(0, 10);
+    const isNewDay = parsed.lastResetDate !== today;
+    const balance =
+      typeof parsed.balance === 'number' && parsed.balance >= 0
+        ? parsed.balance
+        : typeof parsed.totalBalance === 'number' && parsed.totalBalance >= 0
+          ? parsed.totalBalance
+          : base.totalBalance;
+    const totalIncome =
+      typeof parsed.totalIncome === 'number' && parsed.totalIncome >= 0 ? parsed.totalIncome : base.totalIncome;
+    const referBalance =
+      typeof parsed.referBalance === 'number' && parsed.referBalance >= 0
+        ? parsed.referBalance
+        : base.referBalance;
+    const totalWithdraw =
+      typeof parsed.totalWithdraw === 'number' && parsed.totalWithdraw >= 0
+        ? parsed.totalWithdraw
+        : base.totalWithdraw;
+    const dailyAdsCompleted = isNewDay
+      ? 0
+      : typeof parsed.dailyAdsCompleted === 'number' && parsed.dailyAdsCompleted >= 0
+        ? parsed.dailyAdsCompleted
+        : 0;
+    return {
+      ...base,
+      ...parsed,
+      userId: uid,
+      userName: name || parsed.userName || base.userName,
+      userAvatar: avatarUrl || parsed.userAvatar || base.userAvatar,
+      balance,
+      totalBalance: balance,
+      totalIncome,
+      referBalance,
+      totalWithdraw,
+      dailyAdsCompleted,
+      dailyAdCount: dailyAdsCompleted,
+      adSlotClaims: isNewDay ? {} : parsed.adSlotClaims || {},
+      lastResetDate: today,
+    };
+  } catch {
+    return base;
+  }
+}
+
+function saveLocalUserState(state: EarnMoneyState): void {
+  if (typeof window === 'undefined' || !state.userId) return;
+  try {
+    window.localStorage.setItem(getLocalUserStateKey(state.userId), JSON.stringify(state));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 const EarnMoneyApp: React.FC = () => {
   const [tgUser] = useState(() => initTelegramWebApp());
   const [config, setConfig] = useState<EarnMoneyConfig>(DEFAULT_EARNMONEY_CONFIG);
   const [state, setState] = useState<EarnMoneyState>(() =>
-    createInitialEarnMoneyState(tgUser.id, tgUser.name, tgUser.avatarUrl, DEFAULT_EARNMONEY_CONFIG)
+    loadLocalUserState(tgUser.id, tgUser.name, tgUser.avatarUrl, DEFAULT_EARNMONEY_CONFIG)
   );
   const [enteredApp, setEnteredApp] = useState(false);
 
@@ -86,7 +156,12 @@ const EarnMoneyApp: React.FC = () => {
     return () => unsubConfig();
   }, []);
 
-  // Ensure user document exists in Firestore users/{telegramId} on app open (creates with balance: 0)
+  // Persist user balance & state snapshot in localStorage on every update
+  useEffect(() => {
+    saveLocalUserState(state);
+  }, [state]);
+
+  // Ensure user document exists in Firestore users/{id} on app open (creates with balance: 0)
   // and handles midnight reset ONLY for dailyAdCount / adSlotClaims (balance NEVER resets)
   useEffect(() => {
     if (userEnsuredRef.current) return;
@@ -94,15 +169,24 @@ const EarnMoneyApp: React.FC = () => {
     void ensureUserDocInFirestore(tgUser, configRef.current);
   }, [tgUser]);
 
-  // Real-time Firestore onSnapshot listener on users/{telegramId} so balance updates instantly
+  // Real-time Firestore onSnapshot listener on users/{id} so balance updates instantly
   useEffect(() => {
     const unsubUser = subscribeToUserDoc(tgUser.id, config, (nextUserState) => {
       if (nextUserState) {
         setState(nextUserState);
       } else {
-        setState(
-          createInitialEarnMoneyState(tgUser.id, tgUser.name, tgUser.avatarUrl, config)
-        );
+        setState((prev) => ({
+          ...loadLocalUserState(tgUser.id, tgUser.name, tgUser.avatarUrl, config),
+          balance: prev.balance,
+          totalBalance: prev.totalBalance,
+          totalIncome: prev.totalIncome,
+          referBalance: prev.referBalance,
+          dailyAdsCompleted: prev.dailyAdsCompleted,
+          dailyAdCount: prev.dailyAdCount,
+          adSlotClaims: prev.adSlotClaims,
+          bonusTasks: createInitialEarnMoneyState(tgUser.id, tgUser.name, tgUser.avatarUrl, config)
+            .bonusTasks,
+        }));
       }
     });
     return () => unsubUser();
@@ -239,10 +323,54 @@ const EarnMoneyApp: React.FC = () => {
   };
 
   const handleCompleteBonusTask = (task: BonusTaskItem) => {
-    if (task.completed || isTaskCompletedForUser(task, state)) return;
+    const now = Date.now();
+    if (isTaskCompletedForUser(task, state, now)) return;
     if (task.url) {
       openExternalTelegramLink(task.url);
     }
+
+    const safeReward = Number(Math.min(100, Math.max(0, task.rewardUsdt)).toFixed(4));
+    const applyLocalTaskCompletion = () => {
+      setState((prev) => {
+        const prevCompletions = prev.taskCompletions || {};
+        const prevCountRaw = prevCompletions[`${task.id}__count`];
+        const prevCount =
+          typeof prevCountRaw === 'number' && prevCountRaw >= 1
+            ? Math.floor(prevCountRaw)
+            : prev.completedTaskIds?.includes(task.id)
+              ? 1
+              : 0;
+        const prevEarnedRaw = prevCompletions[`${task.id}__earned`];
+        const prevEarned =
+          typeof prevEarnedRaw === 'number' && prevEarnedRaw >= 0
+            ? prevEarnedRaw
+            : prev.completedTaskIds?.includes(task.id)
+              ? safeReward
+              : 0;
+        const nextCompletedIds = Array.from(new Set([...(prev.completedTaskIds || []), task.id]));
+        const nextBalance = Number(((prev.totalBalance || 0) + safeReward).toFixed(4));
+        const nextIncome = Number(((prev.totalIncome || 0) + safeReward).toFixed(4));
+        const nextTaskCompletions: Record<string, number> = {
+          ...prevCompletions,
+          [task.id]: now,
+          [`${task.id}__count`]: prevCount + 1,
+          [`${task.id}__earned`]: Number((prevEarned + safeReward).toFixed(4)),
+        };
+
+        return {
+          ...prev,
+          balance: nextBalance,
+          totalBalance: nextBalance,
+          totalIncome: nextIncome,
+          completedTaskIds: nextCompletedIds,
+          tasksCompletedCount: (prev.tasksCompletedCount ?? prev.completedTaskIds?.length ?? 0) + 1,
+          taskCompletions: nextTaskCompletions,
+          bonusTasks: prev.bonusTasks.map((t) =>
+            t.id === task.id ? { ...t, lastCompletedAt: now, completed: true } : t
+          ),
+        };
+      });
+    };
 
     void completeTaskInFirestore({
       userId: state.userId,
@@ -251,6 +379,7 @@ const EarnMoneyApp: React.FC = () => {
       config,
     })
       .then(() => {
+        applyLocalTaskCompletion();
         notify(`Verified! +${task.rewardUsdt.toFixed(2)} USDT credited.`);
       })
       .catch(() => {
