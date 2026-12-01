@@ -36,7 +36,11 @@ import type {
   EarnMoneyTab,
   ModalType,
 } from './types/earnMoney';
-import { initTelegramWebApp, openExternalTelegramLink } from './utils/telegram';
+import {
+  initTelegramWebApp,
+  openExternalTelegramLink,
+  preloadMonetagSdk,
+} from './utils/telegram';
 
 function getLocalUserStateKey(uid: string): string {
   return `earnmoney_user_state_${uid}`;
@@ -155,6 +159,11 @@ const EarnMoneyApp: React.FC = () => {
     });
     return () => unsubConfig();
   }, []);
+
+  // Load Monetag Rewarded Interstitial SDK on page load
+  useEffect(() => {
+    void preloadMonetagSdk(config.monetagLink);
+  }, [config.monetagLink]);
 
   // Persist user balance & state snapshot in localStorage on every update
   useEffect(() => {

@@ -1,3 +1,5 @@
+import { MONETAG_ZONE_ID, normalizeMonetagLink } from '../data/defaultEarnMoneyState';
+
 export interface TelegramUserInfo {
   id: string;
   name: string;
@@ -43,15 +45,8 @@ export interface ParsedMonetagConfig {
 }
 
 export function parseMonetagConfig(rawInput?: string): ParsedMonetagConfig {
-  const raw = (rawInput || '').trim();
-  if (!raw) {
-    return {
-      mode: 'sdk',
-      srcUrl: 'https://libtl.com/sdk.js',
-      zoneId: '12118221',
-      sdkFunc: 'show_12118221',
-    };
-  }
+  const raw = normalizeMonetagLink(rawInput);
+  const defaultSdk = `show_${MONETAG_ZONE_ID}`;
 
   if (/^\d{4,16}$/.test(raw)) {
     return {
@@ -78,7 +73,7 @@ export function parseMonetagConfig(rawInput?: string): ParsedMonetagConfig {
   const srcMatch = raw.match(/src\s*=\s*['"]?([^'"\s>]+)['"]?/i);
 
   if (zoneMatch || sdkMatch || srcMatch) {
-    const zoneId = zoneMatch?.[1] || '12118221';
+    const zoneId = zoneMatch?.[1] || MONETAG_ZONE_ID;
     const sdkFunc = sdkMatch?.[1] || `show_${zoneId}`;
     let srcUrl = srcMatch?.[1] || 'https://libtl.com/sdk.js';
     if (srcUrl.startsWith('//')) {
@@ -102,8 +97,8 @@ export function parseMonetagConfig(rawInput?: string): ParsedMonetagConfig {
   return {
     mode: 'sdk',
     srcUrl: 'https://libtl.com/sdk.js',
-    zoneId: '12118221',
-    sdkFunc: 'show_12118221',
+    zoneId: MONETAG_ZONE_ID,
+    sdkFunc: defaultSdk,
   };
 }
 
@@ -134,7 +129,7 @@ function openDirectUrlInNewTab(url: string): void {
 }
 
 function ensureMonetagSdkLoaded(parsed: ParsedMonetagConfig): Promise<void> {
-  if (parsed.mode !== 'sdk' || !parsed.srcUrl || !parsed.sdkFunc) {
+  if (parsed.mode !== 'sdk' || !parsed.srcUrl || !parsed.sdkFunc || typeof document === 'undefined') {
     return Promise.resolve();
   }
   const win = window as unknown as Record<string, unknown>;
@@ -162,6 +157,15 @@ function ensureMonetagSdkLoaded(parsed: ParsedMonetagConfig): Promise<void> {
     document.head.appendChild(script);
     window.setTimeout(resolve, 1200);
   });
+}
+
+export async function preloadMonetagSdk(monetagLink?: string): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  const parsed = parseMonetagConfig(monetagLink);
+  if (parsed.mode !== 'sdk' || !parsed.sdkFunc) return false;
+  await ensureMonetagSdkLoaded(parsed);
+  const win = window as unknown as Record<string, unknown>;
+  return typeof win[parsed.sdkFunc] === 'function';
 }
 
 export const DEFAULT_AVATAR = '/src/assets/images/earnmoney_avatar_1795708537961.jpg';

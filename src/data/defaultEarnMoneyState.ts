@@ -73,8 +73,23 @@ export function isTaskCompletedForUser(
   return false;
 }
 
-export const DEFAULT_MONETAG_LINK =
-  "<script src='//libtl.com/sdk.js' data-zone='12118221' data-sdk='show_12118221'></script>";
+const RAW_ENV_MONETAG_ZONE =
+  typeof import.meta !== 'undefined' && import.meta.env
+    ? String(import.meta.env.VITE_MONETAG_ZONE_ID || '').trim().replace(/^["']|["']$/g, '')
+    : '';
+
+export const MONETAG_ZONE_ID =
+  /^\d{4,16}$/.test(RAW_ENV_MONETAG_ZONE) ? RAW_ENV_MONETAG_ZONE : '12394698';
+
+export const DEFAULT_MONETAG_LINK = `<script src='//libtl.com/sdk.js' data-zone='${MONETAG_ZONE_ID}' data-sdk='show_${MONETAG_ZONE_ID}'></script>`;
+
+export function normalizeMonetagLink(rawLink?: string): string {
+  const trimmed = (rawLink || '').trim();
+  if (!trimmed || trimmed.includes('12118221')) {
+    return DEFAULT_MONETAG_LINK;
+  }
+  return trimmed;
+}
 
 export const DEFAULT_EARNMONEY_CONFIG: EarnMoneyConfig = {
   botName: 'Earn Money',

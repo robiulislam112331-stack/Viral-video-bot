@@ -83,6 +83,8 @@ export const Modals: React.FC<ModalsProps> = ({
   const [adStarted, setAdStarted] = useState(false);
   const [adLoading, setAdLoading] = useState(false);
   const [adLoadError, setAdLoadError] = useState<string | null>(null);
+  const [adRetryStatus, setAdRetryStatus] = useState<string | null>(null);
+  const [adSdkCompleted, setAdSdkCompleted] = useState(false);
   const [adRetryNonce, setAdRetryNonce] = useState(0);
   const [viewSession, setViewSession] = useState<{
     sessionId: string;
@@ -97,6 +99,8 @@ export const Modals: React.FC<ModalsProps> = ({
 
   const activeSessionRef = useRef<{ sessionId: string; adSessionToken: string } | null>(null);
   activeSessionRef.current = viewSession;
+  const autoClaimedRef = useRef(false);
+  const postImpressionRetriesRef = useRef(0);
 
   const [supportMsg, setSupportMsg] = useState('');
   const [supportSent, setSupportSent] = useState(false);
@@ -128,12 +132,21 @@ export const Modals: React.FC<ModalsProps> = ({
 
   useEffect(() => {
     if (activeModal !== 'ad_watch') {
+      postImpressionRetriesRef.current = 0;
+    }
+  }, [activeModal, currentSlotId]);
+
+  useEffect(() => {
+    if (activeModal !== 'ad_watch') {
       setAdStarted(false);
       setAdLoading(false);
       setAdLoadError(null);
+      setAdRetryStatus(null);
+      setAdSdkCompleted(false);
       setViewSession(null);
       setClickBonusVerifying(false);
       setClickSession(null);
+      autoClaimedRef.current = false;
       return;
     }
 
@@ -141,6 +154,8 @@ export const Modals: React.FC<ModalsProps> = ({
       setAdStarted(false);
       setAdLoading(false);
       setAdLoadError(null);
+      setAdRetryStatus(null);
+      setAdSdkCompleted(false);
       setViewSession(null);
       return;
     }
@@ -150,34 +165,31 @@ export const Modals: React.FC<ModalsProps> = ({
       setAdLoading(false);
       setAdStarted(false);
       setAdLoadError(null);
+      setAdRetryStatus(null);
+      setAdSdkCompleted(false);
       setViewSession(null);
       return;
     }
 
     let cancelled = false;
     let startedSession: { sessionId: string; adSessionToken: string } | null = null;
+    autoClaimedRef.current = false;
 
     setAdSecondsLeft(15);
     setAdStarted(false);
     setAdLoading(true);
     setAdLoadError(null);
+    setAdSdkCompleted(false);
     setViewSession(null);
     setClickBonusVerifying(false);
     setClickSession(null);
 
     const runVerifiedAdFlow = async () => {
       try {
-        // Step 1: Detect AdBlock / Private DNS / VPN before starting session
+        // Step 1: Request signed single-use server ad session after pre-check (with retry on failure)
         const envCheck = await detectAdBlockerAndNetwork(config.monetagLink);
         if (cancelled) return;
-        if (envCheck.blocked) {
-          setAdLoading(false);
-          setAdStarted(false);
-          setAdLoadError(envCheck.reason || AD_BLOCKED_ERROR_MESSAGE);
-          return;
-        }
 
-        // Step 2: Request signed single-use server ad session
         const startRes = await fetch('/api/earnmoney/ad-session/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -197,8 +209,17 @@ export const Modals: React.FC<ModalsProps> = ({
         if (cancelled) return;
 
         if (!startRes.ok || !startData.sessionId || !startData.adSessionToken) {
+          if (postImpressionRetriesRef.current < 3) {
+            postImpressionRetriesRef.current += 1;
+            setAdRetryStatus(`Retrying ad (${postImpressionRetriesRef.current}/3)...`);
+            window.setTimeout(() => {
+              if (!cancelled) setAdRetryNonce((n) => n + 1);
+            }, 650);
+            return;
+          }
           setAdLoading(false);
           setAdStarted(false);
+          setAdRetryStatus(null);
           setAdLoadError(startData.error || AD_BLOCKED_ERROR_MESSAGE);
           return;
         }
@@ -210,13 +231,21 @@ export const Modals: React.FC<ModalsProps> = ({
         const minSeconds = Math.max(15, Number(startData.minWatchSeconds) || 15);
         setAdSecondsLeft(minSeconds);
 
-        // Step 3: Load real Ad SDK & wait for onAdLoaded + onAdImpression callbacks
+        // Step 2: Show Monetag Rewarded Interstitial (show_12394698) — retry up to 3 times if fail
         let adLoadedConfirmed = false;
+        const remainingRetries = Math.max(0, 3 - postImpressionRetriesRef.current);
 
         await loadAndShowVerifiedAd({
           monetagLink: config.monetagLink,
           openDirectPopup: true,
+          maxRetries: remainingRetries,
+          isCancelled: () => cancelled,
           callbacks: {
+            onAdRetry: (attempt, _max) => {
+              if (cancelled) return;
+              const overallAttempt = Math.min(3, postImpressionRetriesRef.current + attempt);
+              setAdRetryStatus(`Retrying ad (${overallAttempt}/3)...`);
+            },
             onAdLoaded: () => {
               adLoadedConfirmed = true;
             },
@@ -228,6 +257,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   void cancelServerSession(startedSession);
                   setAdLoading(false);
                   setAdStarted(false);
+                  setAdRetryStatus(null);
                   setAdLoadError(AD_BLOCKED_ERROR_MESSAGE);
                   return;
                 }
@@ -254,6 +284,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   void cancelServerSession(startedSession);
                   setAdLoading(false);
                   setAdStarted(false);
+                  setAdRetryStatus(null);
                   setAdLoadError(impData.error || AD_BLOCKED_ERROR_MESSAGE);
                   return;
                 }
@@ -261,9 +292,35 @@ export const Modals: React.FC<ModalsProps> = ({
                 // Timer starts ONLY after server confirms real Ad load + impression
                 setViewSession(startedSession);
                 setAdLoading(false);
+                setAdRetryStatus(null);
                 setAdLoadError(null);
                 setAdStarted(true);
               })();
+            },
+            onAdCompleted: () => {
+              if (!cancelled) {
+                setAdSdkCompleted(true);
+              }
+            },
+            onAdRejectedAfterImpression: (msg) => {
+              if (cancelled || autoClaimedRef.current) return;
+              void cancelServerSession(startedSession);
+              if (postImpressionRetriesRef.current < 3) {
+                postImpressionRetriesRef.current += 1;
+                setAdStarted(false);
+                setViewSession(null);
+                setAdLoading(true);
+                setAdRetryStatus(`Retrying ad (${postImpressionRetriesRef.current}/3)...`);
+                window.setTimeout(() => {
+                  if (!cancelled) setAdRetryNonce((n) => n + 1);
+                }, 650);
+              } else {
+                setViewSession(null);
+                setAdLoading(false);
+                setAdStarted(false);
+                setAdRetryStatus(null);
+                setAdLoadError(msg || AD_BLOCKED_ERROR_MESSAGE);
+              }
             },
             onAdFailedToLoad: (msg) => {
               if (cancelled) return;
@@ -271,6 +328,7 @@ export const Modals: React.FC<ModalsProps> = ({
               setViewSession(null);
               setAdLoading(false);
               setAdStarted(false);
+              setAdRetryStatus(null);
               setAdLoadError(msg || AD_BLOCKED_ERROR_MESSAGE);
             },
           },
@@ -281,6 +339,7 @@ export const Modals: React.FC<ModalsProps> = ({
         setViewSession(null);
         setAdLoading(false);
         setAdStarted(false);
+        setAdRetryStatus(null);
         setAdLoadError(AD_BLOCKED_ERROR_MESSAGE);
       }
     };
@@ -320,6 +379,34 @@ export const Modals: React.FC<ModalsProps> = ({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [activeModal, adStarted, adLoadError, adSecondsLeft]);
+
+  // Give reward automatically when Rewarded Interstitial completes and verified countdown reaches 0
+  useEffect(() => {
+    if (
+      activeModal !== 'ad_watch' ||
+      !adStarted ||
+      !adSdkCompleted ||
+      adSecondsLeft > 0 ||
+      adLoadError ||
+      viewClaimedForSlot ||
+      !viewSession ||
+      autoClaimedRef.current
+    ) {
+      return;
+    }
+    autoClaimedRef.current = true;
+    onClaimAdSlot('view', currentSlotId, viewSession);
+  }, [
+    activeModal,
+    adStarted,
+    adSdkCompleted,
+    adSecondsLeft,
+    adLoadError,
+    viewClaimedForSlot,
+    viewSession,
+    currentSlotId,
+    onClaimAdSlot,
+  ]);
 
   // Cancel reward if user leaves / hides the ad before countdown completes
   useEffect(() => {
@@ -578,7 +665,11 @@ export const Modals: React.FC<ModalsProps> = ({
                 </p>
                 <button
                   type="button"
-                  onClick={() => setAdRetryNonce((n) => n + 1)}
+                  onClick={() => {
+                    postImpressionRetriesRef.current = 0;
+                    setAdRetryStatus(null);
+                    setAdRetryNonce((n) => n + 1);
+                  }}
                   className="mf-btn-outline-3d inline-flex min-h-[42px] items-center justify-center gap-2 px-4 py-2 text-xs font-extrabold text-red-700"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -591,7 +682,7 @@ export const Modals: React.FC<ModalsProps> = ({
                   {adLoading ? (
                     <>
                       <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                        Loading Ad... Please wait
+                        {adRetryStatus || 'Loading Ad... Please wait'}
                       </p>
                       <p className="mt-2 font-display text-2xl font-extrabold text-[#00944A]">
                         Verifying Ad Load...
@@ -637,7 +728,10 @@ export const Modals: React.FC<ModalsProps> = ({
                     }
                     onClick={() => {
                       if (!viewSession) return;
-                      onClaimAdSlot('view', currentSlotId, viewSession);
+                      if (!autoClaimedRef.current) {
+                        autoClaimedRef.current = true;
+                        onClaimAdSlot('view', currentSlotId, viewSession);
+                      }
                       onClose();
                     }}
                     className="mf-btn-green-3d flex min-h-[48px] w-full items-center justify-center gap-2 px-4 py-3 text-sm font-extrabold disabled:opacity-60"

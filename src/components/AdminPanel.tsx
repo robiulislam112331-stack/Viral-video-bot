@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_EARNMONEY_CONFIG,
+  normalizeMonetagLink,
   normalizeTaskType,
   TASK_TYPES,
 } from '../data/defaultEarnMoneyState';
@@ -497,7 +498,7 @@ export const AdminPanel: React.FC = () => {
       String(cfg.dailyAdsLimitPerUser ?? DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser)
     );
     setAdsSlotPriceForAdvertiser(String(cfg.adsSlotPriceForAdvertiser ?? 5));
-    setMonetagLink(cfg.monetagLink || DEFAULT_EARNMONEY_CONFIG.monetagLink);
+    setMonetagLink(normalizeMonetagLink(cfg.monetagLink));
 
     setMaintenanceMode(Boolean(cfg.maintenanceMode));
     setMaintenanceMessage(cfg.maintenanceMessage || DEFAULT_EARNMONEY_CONFIG.maintenanceMessage);
@@ -1918,7 +1919,7 @@ export const AdminPanel: React.FC = () => {
                         setMonetagLink(e.target.value);
                         setAdsSavedMsg(null);
                       }}
-                      placeholder="<script src='//libtl.com/sdk.js' data-zone='12118221' data-sdk='show_12118221'></script> or https://..."
+                      placeholder="<script src='//libtl.com/sdk.js' data-zone='12394698' data-sdk='show_12394698'></script> or https://..."
                       className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-xs text-white"
                     />
                     <p className="mt-1 text-[11px] text-zinc-500">

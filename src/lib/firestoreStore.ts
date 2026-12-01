@@ -16,9 +16,9 @@ import {
 } from 'firebase/firestore';
 import {
   DEFAULT_EARNMONEY_CONFIG,
-  DEFAULT_MONETAG_LINK,
   isReferActivationComplete,
   isTaskCompletedForUser,
+  normalizeMonetagLink,
   normalizeTaskType,
 } from '../data/defaultEarnMoneyState';
 import type {
@@ -114,7 +114,7 @@ export function buildAdsConfigDoc(cfg: EarnMoneyConfig) {
       Math.floor(numOr(cfg.dailyAdsLimitPerUser, DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser, 1))
     ),
     adsSlotPriceForAdvertiser: Number(numOr(cfg.adsSlotPriceForAdvertiser, 5, 0).toFixed(4)),
-    monetagLink: (cfg.monetagLink || DEFAULT_MONETAG_LINK).trim().slice(0, 600),
+    monetagLink: normalizeMonetagLink(cfg.monetagLink).slice(0, 600),
     updatedAt: (cfg.updatedAt || new Date().toISOString()).slice(0, 64),
   };
 }
@@ -201,10 +201,9 @@ function mergeConfigParts(
       DEFAULT_EARNMONEY_CONFIG.adsSlotPriceForAdvertiser,
       0
     ),
-    monetagLink:
-      typeof a.monetagLink === 'string' && a.monetagLink.trim()
-        ? a.monetagLink.trim()
-        : DEFAULT_EARNMONEY_CONFIG.monetagLink,
+    monetagLink: normalizeMonetagLink(
+      typeof a.monetagLink === 'string' ? a.monetagLink : DEFAULT_EARNMONEY_CONFIG.monetagLink
+    ),
 
     maintenanceMode: Boolean(s.maintenanceMode),
     maintenanceMessage:
