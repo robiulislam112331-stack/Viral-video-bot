@@ -51,6 +51,8 @@ import {
   deleteTaskFromFirestore,
   ensureAdminConfigDocsSeeded,
   fetchAllAdminSnapshot,
+  fetchMonetagDirectLink,
+  saveMonetagDirectLink,
   saveSettingsToFirestore,
   saveTaskToFirestore,
   subscribeToAdminUsers,
@@ -203,9 +205,6 @@ export const AdminPanel: React.FC = () => {
   const [perAdViewReward, setPerAdViewReward] = useState(
     String(DEFAULT_EARNMONEY_CONFIG.perAdViewReward)
   );
-  const [perAdClickReward, setPerAdClickReward] = useState(
-    String(DEFAULT_EARNMONEY_CONFIG.perAdClickReward)
-  );
   const [dailyAdsLimitPerUser, setDailyAdsLimitPerUser] = useState(
     String(DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser)
   );
@@ -213,6 +212,9 @@ export const AdminPanel: React.FC = () => {
     String(DEFAULT_EARNMONEY_CONFIG.adsSlotPriceForAdvertiser)
   );
   const [monetagLink, setMonetagLink] = useState(DEFAULT_EARNMONEY_CONFIG.monetagLink);
+  const [monetagDirectLink, setMonetagDirectLink] = useState(
+    DEFAULT_EARNMONEY_CONFIG.monetagDirectLink || ''
+  );
   const [adsSavedMsg, setAdsSavedMsg] = useState<string | null>(null);
 
   const [savingSection, setSavingSection] = useState<string | null>(null);
@@ -493,12 +495,14 @@ export const AdminPanel: React.FC = () => {
     setPremiumAdsEnabled(cfg.premiumAdsEnabled !== false);
     setPremiumAdsBudget(String(cfg.premiumAdsBudget ?? 100));
     setPerAdViewReward(String(cfg.perAdViewReward ?? 0.01));
-    setPerAdClickReward(String(cfg.perAdClickReward ?? 0.02));
     setDailyAdsLimitPerUser(
       String(cfg.dailyAdsLimitPerUser ?? DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser)
     );
     setAdsSlotPriceForAdvertiser(String(cfg.adsSlotPriceForAdvertiser ?? 5));
     setMonetagLink(normalizeMonetagLink(cfg.monetagLink));
+    if (typeof cfg.monetagDirectLink === 'string') {
+      setMonetagDirectLink(cfg.monetagDirectLink);
+    }
 
     setMaintenanceMode(Boolean(cfg.maintenanceMode));
     setMaintenanceMessage(cfg.maintenanceMessage || DEFAULT_EARNMONEY_CONFIG.maintenanceMessage);
@@ -542,10 +546,19 @@ export const AdminPanel: React.FC = () => {
       if (active) setLoadingOverview(false);
     });
 
+    void fetchMonetagDirectLink().then((link) => {
+      if (!active) return;
+      setMonetagDirectLink(link);
+      setCurrentConfig((prev) => ({ ...prev, monetagDirectLink: link }));
+    });
+
     const unsubConfig = subscribeToAppConfig(
       true,
       (cfg) => {
-        setCurrentConfig(cfg);
+        setCurrentConfig((prev) => ({
+          ...cfg,
+          monetagDirectLink: prev.monetagDirectLink ?? cfg.monetagDirectLink ?? '',
+        }));
         setTasks(Array.isArray(cfg.tasks) ? cfg.tasks : []);
         if (!initialConfigPopulatedRef.current) {
           initialConfigPopulatedRef.current = true;
@@ -777,7 +790,7 @@ export const AdminPanel: React.FC = () => {
     });
   };
 
-  const handleSaveAds = (e: React.FormEvent) => {
+  const handleSaveAds = async (e: React.FormEvent) => {
     e.preventDefault();
     const parsedLimit = Number.parseInt(
       dailyAdsLimitPerUser || String(DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser),
@@ -787,15 +800,28 @@ export const AdminPanel: React.FC = () => {
       showToast('err', 'Total Daily Ad Slots must be between 1 and 1000.');
       return;
     }
-    void saveConfigPayload('ads', {
-      premiumAdsEnabled,
-      premiumAdsBudget: Number.parseFloat(premiumAdsBudget),
-      perAdViewReward: Number.parseFloat(perAdViewReward),
-      perAdClickReward: Number.parseFloat(perAdClickReward),
-      dailyAdsLimitPerUser: parsedLimit,
-      adsSlotPriceForAdvertiser: Number.parseFloat(adsSlotPriceForAdvertiser),
-      monetagLink: monetagLink.trim(),
-    });
+    const cleanDirectLink = monetagDirectLink.trim();
+    if (cleanDirectLink && !isValidHttpUrl(cleanDirectLink)) {
+      showToast('err', 'Monetag Direct Link must be a valid http/https URL.');
+      return;
+    }
+
+    try {
+      const savedDirectLink = await saveMonetagDirectLink(cleanDirectLink);
+      setMonetagDirectLink(savedDirectLink);
+      await saveConfigPayload('ads', {
+        premiumAdsEnabled,
+        premiumAdsBudget: Number.parseFloat(premiumAdsBudget),
+        perAdViewReward: Number.parseFloat(perAdViewReward),
+        perAdClickReward: 0,
+        dailyAdsLimitPerUser: parsedLimit,
+        adsSlotPriceForAdvertiser: Number.parseFloat(adsSlotPriceForAdvertiser),
+        monetagLink: monetagLink.trim(),
+        monetagDirectLink: savedDirectLink,
+      });
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to save Premium Ads Settings.');
+    }
   };
 
   // --- Task Management Handlers ---
@@ -1436,10 +1462,9 @@ export const AdminPanel: React.FC = () => {
                     </span>
                   </div>
                   <div className="flex justify-between py-1.5 border-b border-zinc-800/70">
-                    <span className="text-zinc-400">Per Ad View / Click</span>
+                    <span className="text-zinc-400">Reward Per Ad View</span>
                     <span className="font-mono font-bold text-emerald-400">
-                      ${Number(perAdViewReward || 0).toFixed(4)} / $
-                      {Number(perAdClickReward || 0).toFixed(4)}
+                      ${Number(perAdViewReward || 0).toFixed(4)} USDT
                     </span>
                   </div>
                   <div className="flex justify-between py-1.5 border-b border-zinc-800/70">
@@ -1819,28 +1844,6 @@ export const AdminPanel: React.FC = () => {
 
                   <div>
                     <label
-                      htmlFor="admin-per-ad-click"
-                      className="block text-xs font-semibold text-zinc-300 mb-1.5"
-                    >
-                      Per Ad Click Reward (USDT)
-                    </label>
-                    <input
-                      id="admin-per-ad-click"
-                      type="number"
-                      step="0.0001"
-                      min="0"
-                      required
-                      value={perAdClickReward}
-                      onChange={(e) => {
-                        setPerAdClickReward(e.target.value);
-                        setAdsSavedMsg(null);
-                      }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label
                       htmlFor="admin-daily-ads-limit"
                       className="block text-xs font-semibold text-zinc-300 mb-1.5"
                     >
@@ -1924,6 +1927,29 @@ export const AdminPanel: React.FC = () => {
                     />
                     <p className="mt-1 text-[11px] text-zinc-500">
                       Paste your Monetag SDK script tag, Zone ID, or Direct Ad URL. Updates live for all ad slots.
+                    </p>
+                  </div>
+
+                  <div className="md:col-span-3">
+                    <label
+                      htmlFor="admin-monetag-direct-link"
+                      className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                    >
+                      Monetag Direct Link (Fallback URL)
+                    </label>
+                    <input
+                      id="admin-monetag-direct-link"
+                      type="url"
+                      value={monetagDirectLink}
+                      onChange={(e) => {
+                        setMonetagDirectLink(e.target.value);
+                        setAdsSavedMsg(null);
+                      }}
+                      placeholder="https://otieu.com/4/..."
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-xs text-white"
+                    />
+                    <p className="mt-1 text-[11px] text-zinc-500">
+                      Opened automatically as a 5-second fallback if the Monetag SDK is not loaded or returns no fill.
                     </p>
                   </div>
                 </div>

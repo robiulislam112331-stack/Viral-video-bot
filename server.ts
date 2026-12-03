@@ -270,19 +270,81 @@ async function startServer() {
     },
   ];
 
-  // --- Server-Side Anti-Fraud Ad Session Verification ---
+  // --- Ad Fallback Direct Link Persistence (no Firestore rules change needed) ---
+
+  const AD_FALLBACK_FILE = path.resolve(__dirname, 'data', 'earnmoney_ad_fallback.json');
+
+  function readMonetagDirectLink(): string {
+    try {
+      if (!fs.existsSync(AD_FALLBACK_FILE)) return '';
+      const raw = JSON.parse(fs.readFileSync(AD_FALLBACK_FILE, 'utf-8')) as {
+        monetagDirectLink?: unknown;
+      };
+      return typeof raw.monetagDirectLink === 'string' ? raw.monetagDirectLink.trim() : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function writeMonetagDirectLink(url: string): void {
+    const dir = path.dirname(AD_FALLBACK_FILE);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.writeFileSync(
+      AD_FALLBACK_FILE,
+      JSON.stringify({ monetagDirectLink: url, updatedAt: new Date().toISOString() }, null, 2),
+      'utf-8'
+    );
+  }
+
+  app.get('/api/earnmoney/ad-fallback-config', (_req, res) => {
+    res.json({ monetagDirectLink: readMonetagDirectLink() });
+  });
+
+  app.post('/api/earnmoney/ad-fallback-config', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const raw = typeof body.monetagDirectLink === 'string' ? body.monetagDirectLink.trim() : '';
+    if (raw.length > 600) {
+      res.status(400).json({ error: 'Monetag Direct Link must be 600 characters or less.' });
+      return;
+    }
+    if (raw) {
+      try {
+        const parsed = new URL(raw);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          res.status(400).json({ error: 'Monetag Direct Link must start with http:// or https://.' });
+          return;
+        }
+      } catch {
+        res.status(400).json({ error: 'Monetag Direct Link must be a valid URL.' });
+        return;
+      }
+    }
+    try {
+      writeMonetagDirectLink(raw);
+      res.json({ ok: true, monetagDirectLink: raw });
+    } catch (err) {
+      console.error('[Server] Failed to save monetagDirectLink:', err);
+      res.status(500).json({ error: 'Unable to save Monetag Direct Link.' });
+    }
+  });
+
+  // --- Server-Side Ad Session Verification (View-Only + 5s Direct Link Fallback) ---
 
   const AD_MIN_VIEW_SECONDS = 15;
   const AD_MIN_VIEW_MS = 14500;
-  const AD_MIN_CLICK_MS = 1200;
+  const AD_FALLBACK_VIEW_SECONDS = 5;
+  const AD_FALLBACK_VIEW_MS = 4500;
   const AD_SESSION_TTL_MS = 15 * 60 * 1000;
-  const AD_BLOCK_ERROR_MSG = 'Ad failed to load. Disable AdBlock/DNS to earn';
+  const NO_AD_AVAILABLE_MSG = 'No ad available right now, try again shortly';
 
   interface ServerAdWatchSession {
     sessionId: string;
     uid: string;
     slotId: number;
-    mode: 'view' | 'click';
+    mode: 'view';
+    fallbackMode: 'sdk' | 'direct_link';
     createdAt: number;
     expiresAt: number;
     loadedAt: number | null;
@@ -298,10 +360,11 @@ async function startServer() {
     sessionId: string,
     uid: string,
     slotId: number,
-    mode: 'view' | 'click',
+    mode: 'view',
+    fallbackMode: 'sdk' | 'direct_link',
     expiresAt: number
   ): string {
-    const payload = `${sessionId}.${uid}.${slotId}.${mode}.${expiresAt}`;
+    const payload = `${sessionId}.${uid}.${slotId}.${mode}.${fallbackMode}.${expiresAt}`;
     return crypto.createHmac('sha256', SERVER_SIGNING_SECRET).update(payload).digest('hex');
   }
 
@@ -312,29 +375,12 @@ async function startServer() {
       session.uid,
       session.slotId,
       session.mode,
+      session.fallbackMode,
       session.expiresAt
     );
     const a = Buffer.from(token, 'utf8');
     const b = Buffer.from(expected, 'utf8');
     return a.length === b.length && crypto.timingSafeEqual(a, b);
-  }
-
-  function detectBlockerOrVpnFromRequest(
-    req: Request,
-    body: Record<string, unknown>
-  ): string | null {
-    if (body?.adBlockDetected === true || body?.dnsBlocked === true || body?.vpnDetected === true) {
-      return AD_BLOCK_ERROR_MSG;
-    }
-    const cfCountry = String(req.headers['cf-ipcountry'] || '').trim().toUpperCase();
-    if (
-      cfCountry === 'T1' ||
-      Boolean(req.headers['x-tor-exit']) ||
-      Boolean(req.headers['x-vpn-provider'])
-    ) {
-      return AD_BLOCK_ERROR_MSG;
-    }
-    return null;
   }
 
   function cleanupExpiredAdSessions(now: number): void {
@@ -349,18 +395,19 @@ async function startServer() {
     const body = (req.body || {}) as Record<string, unknown>;
     const rawUid = typeof body.uid === 'string' ? body.uid.trim() : '';
     const uid = rawUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-    const mode: 'view' | 'click' = body.mode === 'click' ? 'click' : 'view';
 
     if (!uid) {
       res.status(400).json({ error: 'Valid uid is required.' });
       return;
     }
 
-    const blockerError = detectBlockerOrVpnFromRequest(req, body);
-    if (blockerError) {
-      res.status(403).json({ error: blockerError });
+    if (body.mode === 'click') {
+      res.status(400).json({ error: 'Only ad view rewards are supported.' });
       return;
     }
+
+    const fallbackMode: 'sdk' | 'direct_link' =
+      body.fallbackMode === 'direct_link' ? 'direct_link' : 'sdk';
 
     const requestedSlotRaw = Number(body.slotId);
     const slotId =
@@ -377,7 +424,8 @@ async function startServer() {
       sessionId,
       uid,
       slotId,
-      mode,
+      mode: 'view',
+      fallbackMode,
       createdAt: now,
       expiresAt,
       loadedAt: null,
@@ -387,11 +435,20 @@ async function startServer() {
     };
     adWatchSessions.set(sessionId, session);
 
-    const adSessionToken = issueAdSessionToken(sessionId, uid, slotId, mode, expiresAt);
+    const adSessionToken = issueAdSessionToken(
+      sessionId,
+      uid,
+      slotId,
+      'view',
+      fallbackMode,
+      expiresAt
+    );
     res.json({
       sessionId,
       adSessionToken,
-      minWatchSeconds: AD_MIN_VIEW_SECONDS,
+      minWatchSeconds:
+        fallbackMode === 'direct_link' ? AD_FALLBACK_VIEW_SECONDS : AD_MIN_VIEW_SECONDS,
+      fallbackMode,
     });
   });
 
@@ -406,18 +463,6 @@ async function startServer() {
     const adImpression = body.adImpression === true;
     const sdkProvider =
       typeof body.sdkProvider === 'string' ? body.sdkProvider.slice(0, 40) : 'Monetag';
-
-    const blockerError = detectBlockerOrVpnFromRequest(req, body);
-    if (blockerError) {
-      if (sessionId && adWatchSessions.has(sessionId)) {
-        const s = adWatchSessions.get(sessionId)!;
-        if (s.uid === uid && verifyAdSessionToken(adSessionToken, s)) {
-          s.cancelled = true;
-        }
-      }
-      res.status(403).json({ error: blockerError });
-      return;
-    }
 
     const session = adWatchSessions.get(sessionId);
     if (
@@ -434,7 +479,7 @@ async function startServer() {
 
     if (!adLoaded || !adImpression) {
       session.cancelled = true;
-      res.status(400).json({ error: AD_BLOCK_ERROR_MSG });
+      res.status(400).json({ error: NO_AD_AVAILABLE_MSG });
       return;
     }
 
@@ -468,7 +513,6 @@ async function startServer() {
     const body = (req.body || {}) as Record<string, unknown>;
     const rawUid = typeof body.uid === 'string' ? body.uid.trim() : '';
     const uid = rawUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-    const mode: 'view' | 'click' = body.mode === 'click' ? 'click' : 'view';
     const slotId = Number(body.slotId);
     const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
     const adSessionToken =
@@ -479,9 +523,8 @@ async function startServer() {
       return;
     }
 
-    const blockerError = detectBlockerOrVpnFromRequest(req, body);
-    if (blockerError) {
-      res.status(403).json({ error: blockerError });
+    if (body.mode === 'click') {
+      res.status(400).json({ error: 'Only ad view rewards are supported.' });
       return;
     }
 
@@ -490,10 +533,10 @@ async function startServer() {
       !session ||
       session.uid !== uid ||
       session.slotId !== slotId ||
-      session.mode !== mode ||
+      session.mode !== 'view' ||
       !verifyAdSessionToken(adSessionToken, session)
     ) {
-      res.status(403).json({ error: AD_BLOCK_ERROR_MSG });
+      res.status(403).json({ error: NO_AD_AVAILABLE_MSG });
       return;
     }
     if (session.cancelled) {
@@ -511,19 +554,17 @@ async function startServer() {
       return;
     }
     if (session.loadedAt === null || session.impressionAt === null) {
-      res.status(403).json({ error: AD_BLOCK_ERROR_MSG });
+      res.status(403).json({ error: NO_AD_AVAILABLE_MSG });
       return;
     }
 
     const elapsedSinceImpression = now - session.impressionAt;
-    const minRequiredMs = mode === 'click' ? AD_MIN_CLICK_MS : AD_MIN_VIEW_MS;
+    const minRequiredMs =
+      session.fallbackMode === 'direct_link' ? AD_FALLBACK_VIEW_MS : AD_MIN_VIEW_MS;
     if (elapsedSinceImpression < minRequiredMs) {
       const remainingSec = Math.ceil((minRequiredMs - elapsedSinceImpression) / 1000);
       res.status(400).json({
-        error:
-          mode === 'click'
-            ? 'Please complete the ad visit before claiming click bonus.'
-            : `Please watch the full ad (${remainingSec}s remaining on server).`,
+        error: `Please watch the full ad (${remainingSec}s remaining on server).`,
       });
       return;
     }
@@ -532,7 +573,8 @@ async function startServer() {
     res.json({
       verified: true,
       slotId,
-      mode,
+      mode: 'view',
+      fallbackMode: session.fallbackMode,
     });
   });
 

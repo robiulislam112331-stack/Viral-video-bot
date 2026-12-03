@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, Loader2, ShieldAlert, Sparkles, X } from 'lucide-react';
 import type { EarnMoneyConfig } from '../../types/earnMoney';
-import { AD_BLOCKED_ERROR_MESSAGE, loadAndShowVerifiedAd } from '../../utils/adVerification';
+import { NO_AD_AVAILABLE_MESSAGE, loadAndShowVerifiedAd } from '../../utils/adVerification';
 import { getMonetagDirectUrl, openExternalTelegramLink } from '../../utils/telegram';
 
 interface HomeInterstitialAdProps {
@@ -32,6 +32,8 @@ export const HomeInterstitialAd: React.FC<HomeInterstitialAdProps> = ({
     void loadAndShowVerifiedAd({
       monetagLink: config.monetagLink,
       openDirectPopup: false,
+      maxRetries: 1,
+      isCancelled: () => cancelled,
       callbacks: {
         onAdLoaded: (p) => {
           if (cancelled) return;
@@ -44,7 +46,7 @@ export const HomeInterstitialAd: React.FC<HomeInterstitialAdProps> = ({
         },
         onAdFailedToLoad: (msg) => {
           if (cancelled) return;
-          setErrorMsg(msg || AD_BLOCKED_ERROR_MESSAGE);
+          setErrorMsg(msg || NO_AD_AVAILABLE_MESSAGE);
           setPhase('failed');
         },
       },
@@ -57,7 +59,7 @@ export const HomeInterstitialAd: React.FC<HomeInterstitialAdProps> = ({
 
   if (!open) return null;
 
-  const directUrl = getMonetagDirectUrl(config.monetagLink);
+  const directUrl = (config.monetagDirectLink || '').trim() || getMonetagDirectUrl(config.monetagLink);
 
   return (
     <div
@@ -146,7 +148,7 @@ export const HomeInterstitialAd: React.FC<HomeInterstitialAdProps> = ({
               </div>
               <div className="space-y-1.5">
                 <p className="font-display text-base font-extrabold text-red-300">
-                  {errorMsg || AD_BLOCKED_ERROR_MESSAGE}
+                  {errorMsg || NO_AD_AVAILABLE_MESSAGE}
                 </p>
                 <p className="text-xs text-zinc-400">
                   Tap the close (X) button above to continue to Home.

@@ -1,12 +1,11 @@
-import type { AdCheckReport } from '../types/earnMoney';
 import {
   getMonetagDirectUrl,
-  openExternalTelegramLink,
+  openDirectLinkUrl,
   parseMonetagConfig,
   type ParsedMonetagConfig,
 } from './telegram';
 
-export const AD_BLOCKED_ERROR_MESSAGE = 'Ad failed to load. Disable AdBlock/DNS to earn';
+export const NO_AD_AVAILABLE_MESSAGE = 'No ad available right now, try again shortly';
 
 interface AdMobBridge {
   loadInterstitial?: (opts?: Record<string, unknown>) => Promise<unknown> | void;
@@ -21,6 +20,7 @@ interface AdMobBridge {
 interface AdWindow extends Window {
   AdMob?: AdMobBridge;
   admob?: AdMobBridge;
+  show_12394698?: () => Promise<unknown> | unknown;
   [key: string]: unknown;
 }
 
@@ -33,197 +33,119 @@ export interface AdLoadCallbacks {
   onAdRejectedAfterImpression?: (message: string) => void;
 }
 
-/**
- * DOM bait check to detect active AdBlockers hiding ad containers.
- */
-async function checkAdBlockBait(): Promise<boolean> {
-  if (typeof document === 'undefined' || !document.body) return false;
-  const bait = document.createElement('div');
-  bait.className = 'adsbox ad-banner pub_300x250 pub_300x250m text-ad ad_unit';
-  bait.style.position = 'fixed';
-  bait.style.left = '-9999px';
-  bait.style.top = '-9999px';
-  bait.style.width = '10px';
-  bait.style.height = '10px';
-  bait.style.pointerEvents = 'none';
-  bait.setAttribute('aria-hidden', 'true');
-  bait.innerHTML = '&nbsp;';
-  document.body.appendChild(bait);
-
-  await new Promise<void>((resolve) => {
-    window.requestAnimationFrame(() => window.setTimeout(resolve, 40));
-  });
-
-  let blocked = false;
-  try {
-    const computed = window.getComputedStyle(bait);
-    const rect = bait.getBoundingClientRect();
-    blocked =
-      computed.display === 'none' ||
-      computed.visibility === 'hidden' ||
-      computed.opacity === '0' ||
-      rect.height === 0 ||
-      rect.width === 0;
-  } catch {
-    blocked = false;
-  } finally {
-    if (bait.parentNode) {
-      bait.parentNode.removeChild(bait);
-    }
+function getSdkFunction(win: AdWindow, sdkFunc?: string): (() => unknown) | undefined {
+  if (!sdkFunc) return undefined;
+  if (sdkFunc === 'show_12394698') {
+    return typeof win.show_12394698 === 'function' ? win.show_12394698 : undefined;
   }
-  return blocked;
-}
-
-/**
- * Network reachability probe for the configured Ad SDK / Direct URL host.
- * Private DNS (e.g. AdGuard DNS / NextDNS) or AdBlock rules cause fetch(no-cors) to reject.
- */
-async function probeAdNetworkReachable(targetUrl: string): Promise<boolean> {
-  try {
-    const parsed = new URL(targetUrl);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
-  } catch {
-    return false;
-  }
-
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 5000);
-  try {
-    await fetch(targetUrl, {
-      method: 'GET',
-      mode: 'no-cors',
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    return true;
-  } catch {
-    return false;
-  } finally {
-    window.clearTimeout(timer);
-  }
-}
-
-/**
- * Checks for AdBlock extensions, Private DNS ad filtering, and obvious VPN/tunnel flags.
- */
-export async function detectAdBlockerAndNetwork(monetagLink?: string): Promise<AdCheckReport> {
-  const parsed = parseMonetagConfig(monetagLink);
-  const probeUrl =
-    parsed.mode === 'url'
-      ? parsed.directUrl || 'https://libtl.com/sdk.js'
-      : parsed.srcUrl || 'https://libtl.com/sdk.js';
-
-  const [adBlockDetected, networkReachable] = await Promise.all([
-    checkAdBlockBait(),
-    probeAdNetworkReachable(probeUrl),
-  ]);
-
-  const dnsBlocked = !networkReachable;
-
-  // Lightweight client VPN/tunnel heuristic without false-blocking normal mobile/Wi-Fi users
-  let vpnDetected = false;
-  try {
-    const nav = navigator as Navigator & {
-      connection?: { type?: string };
-    };
-    if (nav.connection?.type === 'vpn') {
-      vpnDetected = true;
-    }
-  } catch {
-    vpnDetected = false;
-  }
-
-  const blocked = adBlockDetected || dnsBlocked || vpnDetected;
-  return {
-    blocked,
-    adBlockDetected,
-    dnsBlocked,
-    vpnDetected,
-    reason: blocked ? AD_BLOCKED_ERROR_MESSAGE : undefined,
-  };
+  const fn = win[sdkFunc];
+  return typeof fn === 'function' ? (fn as () => unknown) : undefined;
 }
 
 function loadScriptStrict(parsed: ParsedMonetagConfig): Promise<boolean> {
-  if (parsed.mode !== 'sdk' || !parsed.srcUrl || !parsed.sdkFunc) {
+  if (parsed.mode !== 'sdk' || !parsed.srcUrl || !parsed.sdkFunc || typeof document === 'undefined') {
     return Promise.resolve(false);
   }
   const win = window as unknown as AdWindow;
-  if (typeof win[parsed.sdkFunc] === 'function') {
+  if (typeof getSdkFunction(win, parsed.sdkFunc) === 'function') {
     return Promise.resolve(true);
   }
 
-  const existing = document.querySelector<HTMLScriptElement>(
-    `script[data-zone="${parsed.zoneId}"][data-sdk="${parsed.sdkFunc}"]`
-  );
-  if (existing) {
-    if (existing.dataset.loadFailed === '1') {
-      existing.remove();
-    } else if (typeof win[parsed.sdkFunc] === 'function') {
-      return Promise.resolve(true);
-    } else {
-      return new Promise<boolean>((resolve) => {
-        const done = window.setTimeout(() => {
-          resolve(typeof win[parsed.sdkFunc!] === 'function');
-        }, 2500);
-        existing.addEventListener(
-          'load',
-          () => {
-            window.clearTimeout(done);
-            window.setTimeout(() => resolve(typeof win[parsed.sdkFunc!] === 'function'), 120);
-          },
-          { once: true }
-        );
-        existing.addEventListener(
-          'error',
-          () => {
-            window.clearTimeout(done);
-            resolve(false);
-          },
-          { once: true }
-        );
-      });
-    }
-  }
-
-  return new Promise<boolean>((resolve) => {
-    const script = document.createElement('script');
-    script.src = parsed.srcUrl!;
-    script.async = true;
-    if (parsed.zoneId) script.setAttribute('data-zone', parsed.zoneId);
-    if (parsed.sdkFunc) script.setAttribute('data-sdk', parsed.sdkFunc);
-
-    let settled = false;
-    const finish = (ok: boolean) => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timeoutId);
-      if (!ok) {
-        script.dataset.loadFailed = '1';
-        script.remove();
+  try {
+    const existing = document.querySelector<HTMLScriptElement>(
+      `script[data-zone="${parsed.zoneId}"][data-sdk="${parsed.sdkFunc}"]`
+    );
+    if (existing) {
+      if (existing.dataset.loadFailed === '1') {
+        existing.remove();
+      } else if (typeof getSdkFunction(win, parsed.sdkFunc) === 'function') {
+        return Promise.resolve(true);
+      } else {
+        return new Promise<boolean>((resolve) => {
+          const done = window.setTimeout(() => {
+            resolve(typeof getSdkFunction(win, parsed.sdkFunc) === 'function');
+          }, 2500);
+          existing.addEventListener(
+            'load',
+            () => {
+              window.clearTimeout(done);
+              window.setTimeout(
+                () => resolve(typeof getSdkFunction(win, parsed.sdkFunc) === 'function'),
+                120
+              );
+            },
+            { once: true }
+          );
+          existing.addEventListener(
+            'error',
+            (err) => {
+              console.error('[Monetag] Existing SDK script failed to load:', err);
+              window.clearTimeout(done);
+              resolve(false);
+            },
+            { once: true }
+          );
+        });
       }
-      resolve(ok);
-    };
+    }
 
-    const timeoutId = window.setTimeout(() => {
-      finish(typeof win[parsed.sdkFunc!] === 'function');
-    }, 5500);
+    return new Promise<boolean>((resolve) => {
+      const script = document.createElement('script');
+      script.src = parsed.srcUrl!;
+      script.async = true;
+      if (parsed.zoneId) script.setAttribute('data-zone', parsed.zoneId);
+      if (parsed.sdkFunc) script.setAttribute('data-sdk', parsed.sdkFunc);
 
-    script.onload = () => {
-      window.setTimeout(() => {
-        finish(typeof win[parsed.sdkFunc!] === 'function');
-      }, 150);
-    };
-    script.onerror = () => {
-      finish(false);
-    };
-    document.head.appendChild(script);
-  });
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeoutId);
+        if (!ok) {
+          script.dataset.loadFailed = '1';
+          script.remove();
+        }
+        resolve(ok);
+      };
+
+      const timeoutId = window.setTimeout(() => {
+        const ready = typeof getSdkFunction(win, parsed.sdkFunc) === 'function';
+        if (!ready) {
+          console.error('[Monetag] SDK script timed out without exposing function:', parsed.sdkFunc);
+        }
+        finish(ready);
+      }, 5000);
+
+      script.onload = () => {
+        window.setTimeout(() => {
+          const ready = typeof getSdkFunction(win, parsed.sdkFunc) === 'function';
+          if (!ready) {
+            console.error('[Monetag] SDK script loaded but function missing:', parsed.sdkFunc);
+          }
+          finish(ready);
+        }, 150);
+      };
+      script.onerror = (err) => {
+        console.error('[Monetag] SDK script network/load error:', err);
+        finish(false);
+      };
+      document.head.appendChild(script);
+    });
+  } catch (err) {
+    console.error('[Monetag] Unexpected error in loadScriptStrict:', err);
+    return Promise.resolve(false);
+  }
 }
 
-async function tryNativeAdMobBridge(callbacks: AdLoadCallbacks): Promise<'loaded_and_shown' | 'failed' | 'unavailable'> {
+async function tryNativeAdMobBridge(
+  callbacks: AdLoadCallbacks
+): Promise<'loaded_and_shown' | 'failed' | 'unavailable'> {
   const win = window as unknown as AdWindow;
   const bridge = win.AdMob || win.admob;
-  if (!bridge || (typeof bridge.loadRewarded !== 'function' && typeof bridge.loadInterstitial !== 'function')) {
+  if (
+    !bridge ||
+    (typeof bridge.loadRewarded !== 'function' && typeof bridge.loadInterstitial !== 'function')
+  ) {
     return 'unavailable';
   }
 
@@ -241,7 +163,8 @@ async function tryNativeAdMobBridge(callbacks: AdLoadCallbacks): Promise<'loaded
 
     const timeoutId = window.setTimeout(() => {
       if (!loaded || !impression) {
-        callbacks.onAdFailedToLoad(AD_BLOCKED_ERROR_MESSAGE);
+        console.error('[AdMob] Native bridge timed out before impression.');
+        callbacks.onAdFailedToLoad(NO_AD_AVAILABLE_MESSAGE);
         finish('failed');
       }
     }, 6500);
@@ -252,12 +175,14 @@ async function tryNativeAdMobBridge(callbacks: AdLoadCallbacks): Promise<'loaded
       const showFn = bridge.showRewarded || bridge.showInterstitial;
       if (typeof showFn === 'function') {
         try {
-          void Promise.resolve(showFn()).catch(() => {
-            callbacks.onAdFailedToLoad(AD_BLOCKED_ERROR_MESSAGE);
+          void Promise.resolve(showFn()).catch((err) => {
+            console.error('[AdMob] showFn rejected:', err);
+            callbacks.onAdFailedToLoad(NO_AD_AVAILABLE_MESSAGE);
             finish('failed');
           });
-        } catch {
-          callbacks.onAdFailedToLoad(AD_BLOCKED_ERROR_MESSAGE);
+        } catch (err) {
+          console.error('[AdMob] showFn threw synchronously:', err);
+          callbacks.onAdFailedToLoad(NO_AD_AVAILABLE_MESSAGE);
           finish('failed');
         }
       }
@@ -278,19 +203,22 @@ async function tryNativeAdMobBridge(callbacks: AdLoadCallbacks): Promise<'loaded
       finish('loaded_and_shown');
     });
 
-    bridge.onAdFailedToLoad?.(() => {
-      callbacks.onAdFailedToLoad(AD_BLOCKED_ERROR_MESSAGE);
+    bridge.onAdFailedToLoad?.((err) => {
+      console.error('[AdMob] onAdFailedToLoad:', err);
+      callbacks.onAdFailedToLoad(NO_AD_AVAILABLE_MESSAGE);
       finish('failed');
     });
 
     const loadFn = bridge.loadRewarded || bridge.loadInterstitial;
     try {
-      void Promise.resolve(loadFn?.()).catch(() => {
-        callbacks.onAdFailedToLoad(AD_BLOCKED_ERROR_MESSAGE);
+      void Promise.resolve(loadFn?.()).catch((err) => {
+        console.error('[AdMob] loadFn rejected:', err);
+        callbacks.onAdFailedToLoad(NO_AD_AVAILABLE_MESSAGE);
         finish('failed');
       });
-    } catch {
-      callbacks.onAdFailedToLoad(AD_BLOCKED_ERROR_MESSAGE);
+    } catch (err) {
+      console.error('[AdMob] loadFn threw synchronously:', err);
+      callbacks.onAdFailedToLoad(NO_AD_AVAILABLE_MESSAGE);
       finish('failed');
     }
   });
@@ -311,21 +239,7 @@ async function runSingleVerifiedAdAttempt(options: {
 }): Promise<SingleAttemptResult> {
   const { monetagLink, openDirectPopup, callbacks, isCancelled } = options;
 
-  // 1. Check AdBlock / Private DNS / VPN first
-  const envCheck = await detectAdBlockerAndNetwork(monetagLink);
-  if (isCancelled?.()) {
-    return { loaded: false, impression: false, provider: 'cancelled', error: 'Cancelled' };
-  }
-  if (envCheck.blocked) {
-    return {
-      loaded: false,
-      impression: false,
-      provider: 'blocked',
-      error: envCheck.reason || AD_BLOCKED_ERROR_MESSAGE,
-    };
-  }
-
-  // 2. If hybrid AdMob bridge exists, use native onAdLoaded / onAdImpression callbacks
+  // 1. If hybrid AdMob bridge exists, use native onAdLoaded / onAdImpression callbacks
   const bridgeCallbacks: AdLoadCallbacks = {
     onAdLoaded: callbacks.onAdLoaded,
     onAdImpression: (provider) => {
@@ -345,76 +259,51 @@ async function runSingleVerifiedAdAttempt(options: {
       loaded: false,
       impression: false,
       provider: 'AdMob',
-      error: AD_BLOCKED_ERROR_MESSAGE,
+      error: NO_AD_AVAILABLE_MESSAGE,
     };
   }
 
-  // 3. Direct URL mode (verify reachable, fire onAdLoaded, present & fire onAdImpression)
+  // 2. Direct URL mode inside monetagLink (if admin configured monetagLink directly as a URL)
   const directUrl = getMonetagDirectUrl(monetagLink);
   if (directUrl) {
-    const reachable = await probeAdNetworkReachable(directUrl);
-    if (!reachable) {
-      return {
-        loaded: false,
-        impression: false,
-        provider: 'DirectAd',
-        error: AD_BLOCKED_ERROR_MESSAGE,
-      };
-    }
-
     callbacks.onAdLoaded('DirectAd');
-
     if (openDirectPopup) {
-      try {
-        if (!openExternalTelegramLink(directUrl)) {
-          const anchor = document.createElement('a');
-          anchor.href = directUrl;
-          anchor.target = '_blank';
-          anchor.rel = 'noopener noreferrer';
-          anchor.style.display = 'none';
-          document.body.appendChild(anchor);
-          anchor.click();
-          document.body.removeChild(anchor);
-        }
-      } catch {
+      const opened = openDirectLinkUrl(directUrl);
+      if (!opened) {
         return {
           loaded: false,
           impression: false,
           provider: 'DirectAd',
-          error: AD_BLOCKED_ERROR_MESSAGE,
+          error: NO_AD_AVAILABLE_MESSAGE,
         };
       }
     }
-
-    if (document.visibilityState !== 'visible') {
-      return {
-        loaded: true,
-        impression: false,
-        provider: 'DirectAd',
-        error: 'Ad not visible. Keep the window open to earn.',
-      };
-    }
-
     callbacks.onAdImpression('DirectAd');
     callbacks.onAdCompleted?.('DirectAd');
     return { loaded: true, impression: true, provider: 'DirectAd' };
   }
 
-  // 4. Monetag Rewarded Interstitial SDK mode: strict script load + window[sdkFunc] verification
+  // 3. Monetag Rewarded Interstitial SDK mode (e.g. show_12394698)
   const parsed = parseMonetagConfig(monetagLink);
   const scriptLoaded = await loadScriptStrict(parsed);
   if (isCancelled?.()) {
     return { loaded: false, impression: false, provider: 'cancelled', error: 'Cancelled' };
   }
-  const win = window as unknown as AdWindow;
-  const sdkFn = parsed.sdkFunc ? win[parsed.sdkFunc] : undefined;
 
-  if (!scriptLoaded || typeof sdkFn !== 'function') {
+  const win = window as unknown as AdWindow;
+  const sdkFnName = parsed.sdkFunc || 'show_12394698';
+  const isSdkReady =
+    sdkFnName === 'show_12394698'
+      ? typeof win.show_12394698 === 'function'
+      : typeof win[sdkFnName] === 'function';
+
+  if (!scriptLoaded || !isSdkReady) {
+    console.error(`[Monetag] SDK function ${sdkFnName} is not loaded.`);
     return {
       loaded: false,
       impression: false,
       provider: 'Monetag',
-      error: AD_BLOCKED_ERROR_MESSAGE,
+      error: NO_AD_AVAILABLE_MESSAGE,
     };
   }
 
@@ -425,13 +314,27 @@ async function runSingleVerifiedAdAttempt(options: {
     let sdkPromise: Promise<unknown>;
 
     try {
-      sdkPromise = Promise.resolve((sdkFn as () => unknown)());
-    } catch {
+      const callable =
+        sdkFnName === 'show_12394698'
+          ? win.show_12394698!
+          : (win[sdkFnName] as () => Promise<unknown> | unknown);
+      if (typeof callable !== 'function') {
+        console.error(`[Monetag] ${sdkFnName} is not a function.`);
+        return {
+          loaded: false,
+          impression: false,
+          provider: 'Monetag',
+          error: NO_AD_AVAILABLE_MESSAGE,
+        };
+      }
+      sdkPromise = Promise.resolve(callable());
+    } catch (err) {
+      console.error(`[Monetag] ${sdkFnName}() threw synchronously:`, err);
       return {
-        loaded: true,
+        loaded: false,
         impression: false,
         provider: 'Monetag',
-        error: AD_BLOCKED_ERROR_MESSAGE,
+        error: NO_AD_AVAILABLE_MESSAGE,
       };
     }
 
@@ -440,12 +343,13 @@ async function runSingleVerifiedAdAttempt(options: {
         sdkSettled = true;
         sdkResolved = true;
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error(`[Monetag] ${sdkFnName}() rejected (no fill or error):`, err);
         sdkSettled = true;
         sdkRejected = true;
       });
 
-    // Give Monetag SDK brief window to reject immediately if popup/ad request fails or is blocked
+    // Brief wait to catch immediate no-fill rejection before starting timer
     await new Promise<void>((resolve) => window.setTimeout(resolve, 450));
     if (isCancelled?.()) {
       return { loaded: false, impression: false, provider: 'cancelled', error: 'Cancelled' };
@@ -453,30 +357,28 @@ async function runSingleVerifiedAdAttempt(options: {
 
     if (sdkRejected) {
       return {
-        loaded: true,
+        loaded: false,
         impression: false,
         provider: 'Monetag',
-        error: AD_BLOCKED_ERROR_MESSAGE,
+        error: NO_AD_AVAILABLE_MESSAGE,
       };
     }
 
     if (document.visibilityState !== 'visible' && !sdkSettled) {
-      // Wait briefly in case popup opened in Telegram/browser
       await new Promise<void>((resolve) => window.setTimeout(resolve, 350));
       if (isCancelled?.()) {
         return { loaded: false, impression: false, provider: 'cancelled', error: 'Cancelled' };
       }
       if (sdkRejected) {
         return {
-          loaded: true,
+          loaded: false,
           impression: false,
           provider: 'Monetag',
-          error: AD_BLOCKED_ERROR_MESSAGE,
+          error: NO_AD_AVAILABLE_MESSAGE,
         };
       }
     }
 
-    // onAdLoaded + onAdImpression confirmed after SDK started presenting cleanly
     callbacks.onAdLoaded('Monetag');
     callbacks.onAdImpression('Monetag');
 
@@ -489,27 +391,29 @@ async function runSingleVerifiedAdAttempt(options: {
             callbacks.onAdCompleted?.('Monetag');
           }
         })
-        .catch(() => {
+        .catch((err) => {
+          console.error(`[Monetag] ${sdkFnName}() rejected after impression:`, err);
           if (!isCancelled?.()) {
-            callbacks.onAdRejectedAfterImpression?.(AD_BLOCKED_ERROR_MESSAGE);
+            callbacks.onAdRejectedAfterImpression?.(NO_AD_AVAILABLE_MESSAGE);
           }
         });
     }
 
     return { loaded: true, impression: true, provider: 'Monetag' };
-  } catch {
+  } catch (err) {
+    console.error('[Monetag] Unexpected error invoking Monetag SDK:', err);
     return {
-      loaded: true,
+      loaded: false,
       impression: false,
       provider: 'Monetag',
-      error: AD_BLOCKED_ERROR_MESSAGE,
+      error: NO_AD_AVAILABLE_MESSAGE,
     };
   }
 }
 
 /**
- * Loads and presents a real Rewarded Interstitial / verified ad with up to 3 retries on failure.
- * Never resolves as successful if AdBlock, Private DNS, or script load failure occurs.
+ * Loads and shows a Monetag Rewarded Interstitial ad.
+ * Retries once (maxRetries = 1) on SDK load failure / no-fill rejection.
  */
 export async function loadAndShowVerifiedAd(options: {
   monetagLink?: string;
@@ -521,7 +425,7 @@ export async function loadAndShowVerifiedAd(options: {
   const {
     monetagLink,
     openDirectPopup = true,
-    maxRetries = 3,
+    maxRetries = 1,
     isCancelled,
     callbacks,
   } = options;
@@ -530,7 +434,7 @@ export async function loadAndShowVerifiedAd(options: {
     loaded: false,
     impression: false,
     provider: 'Monetag',
-    error: AD_BLOCKED_ERROR_MESSAGE,
+    error: NO_AD_AVAILABLE_MESSAGE,
   };
 
   const totalAttempts = Math.max(1, 1 + Math.max(0, maxRetries));
@@ -540,12 +444,22 @@ export async function loadAndShowVerifiedAd(options: {
       return { loaded: false, impression: false, provider: 'cancelled', error: 'Cancelled' };
     }
 
-    lastResult = await runSingleVerifiedAdAttempt({
-      monetagLink,
-      openDirectPopup,
-      callbacks,
-      isCancelled,
-    });
+    try {
+      lastResult = await runSingleVerifiedAdAttempt({
+        monetagLink,
+        openDirectPopup,
+        callbacks,
+        isCancelled,
+      });
+    } catch (err) {
+      console.error('[Monetag] Ad attempt failed unexpectedly:', err);
+      lastResult = {
+        loaded: false,
+        impression: false,
+        provider: 'Monetag',
+        error: NO_AD_AVAILABLE_MESSAGE,
+      };
+    }
 
     if (isCancelled?.()) {
       return { loaded: false, impression: false, provider: 'cancelled', error: 'Cancelled' };
@@ -557,13 +471,13 @@ export async function loadAndShowVerifiedAd(options: {
 
     if (attempt < totalAttempts) {
       const retryNum = attempt;
-      const errMsg = lastResult.error || AD_BLOCKED_ERROR_MESSAGE;
+      const errMsg = lastResult.error || NO_AD_AVAILABLE_MESSAGE;
       callbacks.onAdRetry?.(retryNum, maxRetries, errMsg);
       await new Promise<void>((resolve) => window.setTimeout(resolve, 650));
     }
   }
 
-  const finalError = lastResult.error || AD_BLOCKED_ERROR_MESSAGE;
+  const finalError = lastResult.error || NO_AD_AVAILABLE_MESSAGE;
   callbacks.onAdFailedToLoad(finalError);
   return {
     loaded: lastResult.loaded,

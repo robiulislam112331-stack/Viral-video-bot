@@ -24,6 +24,7 @@ import {
   claimAdSlotInFirestore,
   completeTaskInFirestore,
   ensureUserDocInFirestore,
+  fetchMonetagDirectLink,
   markChannelJoinedInFirestore,
   submitWithdrawInFirestore,
   subscribeToAppConfig,
@@ -36,6 +37,7 @@ import type {
   EarnMoneyTab,
   ModalType,
 } from './types/earnMoney';
+import { NO_AD_AVAILABLE_MESSAGE } from './utils/adVerification';
 import {
   initTelegramWebApp,
   openExternalTelegramLink,
@@ -154,15 +156,37 @@ const EarnMoneyApp: React.FC = () => {
 
   // Real-time Firestore listener for Settings, Ads Config, and Active Tasks
   useEffect(() => {
-    const unsubConfig = subscribeToAppConfig(false, (nextConfig) => {
-      setConfig(nextConfig);
+    let active = true;
+    let latestDirectLink = '';
+
+    void fetchMonetagDirectLink().then((link) => {
+      latestDirectLink = link;
+      if (active && link) {
+        setConfig((prev) => ({ ...prev, monetagDirectLink: link }));
+      }
     });
-    return () => unsubConfig();
+
+    const unsubConfig = subscribeToAppConfig(false, (nextConfig) => {
+      setConfig({
+        ...nextConfig,
+        monetagDirectLink: latestDirectLink || nextConfig.monetagDirectLink || '',
+      });
+    });
+    return () => {
+      active = false;
+      unsubConfig();
+    };
   }, []);
 
   // Load Monetag Rewarded Interstitial SDK on page load
   useEffect(() => {
-    void preloadMonetagSdk(config.monetagLink);
+    try {
+      void preloadMonetagSdk(config.monetagLink).catch((err) => {
+        console.error('[Monetag] preloadMonetagSdk rejected:', err);
+      });
+    } catch (err) {
+      console.error('[Monetag] preloadMonetagSdk error:', err);
+    }
   }, [config.monetagLink]);
 
   // Persist user balance & state snapshot in localStorage on every update
@@ -249,7 +273,7 @@ const EarnMoneyApp: React.FC = () => {
   };
 
   const handleClaimAdSlot = (
-    mode: 'view' | 'click' = 'view',
+    _mode: 'view' = 'view',
     slotId?: number,
     sessionProof?: { sessionId: string; adSessionToken: string }
   ) => {
@@ -258,7 +282,7 @@ const EarnMoneyApp: React.FC = () => {
       return;
     }
     if (!sessionProof?.sessionId || !sessionProof?.adSessionToken) {
-      notify('Ad failed to load. Disable AdBlock/DNS to earn');
+      notify(NO_AD_AVAILABLE_MESSAGE);
       return;
     }
     const dailyLimit = Math.max(
@@ -270,22 +294,16 @@ const EarnMoneyApp: React.FC = () => {
     const targetSlot = slotId ?? activeAdSlotId ?? Math.min(dailyLimit, state.dailyAdsCompleted + 1);
     const existingClaim = state.adSlotClaims?.[String(targetSlot)];
 
-    if (mode === 'view') {
-      if (existingClaim?.view_reward_claimed) {
-        notify(`View reward already claimed for Slot #${targetSlot}.`);
-        return;
-      }
-      if (state.dailyAdsCompleted >= dailyLimit) {
-        notify(`Daily ${dailyLimit} ad slots already completed.`);
-        return;
-      }
-    } else if (existingClaim?.click_bonus_claimed) {
-      notify(`Ad click bonus already claimed for Slot #${targetSlot}.`);
+    if (existingClaim?.view_reward_claimed) {
+      notify(`View reward already claimed for Slot #${targetSlot}.`);
+      return;
+    }
+    if (state.dailyAdsCompleted >= dailyLimit) {
+      notify(`Daily ${dailyLimit} ad slots already completed.`);
       return;
     }
 
-    const requestedReward = mode === 'click' ? config.perAdClickReward : config.perAdViewReward;
-    const reward = Number(Math.min(requestedReward, config.premiumAdsBudget).toFixed(4));
+    const reward = Number(Math.min(config.perAdViewReward, config.premiumAdsBudget).toFixed(4));
     if (reward <= 0) {
       notify('Premium Ads Slot Empty');
       return;
@@ -297,7 +315,7 @@ const EarnMoneyApp: React.FC = () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         uid: state.userId,
-        mode,
+        mode: 'view',
         slotId: targetSlot,
         sessionId: sessionProof.sessionId,
         adSessionToken: sessionProof.adSessionToken,
@@ -306,27 +324,24 @@ const EarnMoneyApp: React.FC = () => {
       .then(async (res) => {
         const data = (await res.json()) as { verified?: boolean; error?: string };
         if (!res.ok || !data.verified) {
-          notify(data.error || 'Ad failed to load. Disable AdBlock/DNS to earn');
+          notify(data.error || NO_AD_AVAILABLE_MESSAGE);
           return;
         }
 
         // Step 2: Persist immediately to Firestore via updateDoc + increment
         await claimAdSlotInFirestore({
           userId: state.userId,
-          mode,
+          mode: 'view',
           slotId: targetSlot,
           reward,
           currentState: state,
           config,
         });
 
-        notify(
-          mode === 'click'
-            ? `+${reward.toFixed(4)} USDT Ad Click Bonus added!`
-            : `+${reward.toFixed(4)} USDT added to your balance!`
-        );
+        notify(`+${reward.toFixed(4)} USDT added to your balance!`);
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error('[Monetag] Verify ad claim error:', err);
         notify('Unable to verify ad claim. Please try again.');
       });
   };

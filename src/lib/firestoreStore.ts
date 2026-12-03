@@ -108,7 +108,7 @@ export function buildAdsConfigDoc(cfg: EarnMoneyConfig) {
     premiumAdsEnabled: cfg.premiumAdsEnabled !== false,
     premiumAdsBudget: Number(numOr(cfg.premiumAdsBudget, 100, 0).toFixed(4)),
     perAdViewReward: Number(numOr(cfg.perAdViewReward, 0.01, 0).toFixed(4)),
-    perAdClickReward: Number(numOr(cfg.perAdClickReward, 0.02, 0).toFixed(4)),
+    perAdClickReward: 0,
     dailyAdsLimitPerUser: Math.max(
       1,
       Math.floor(numOr(cfg.dailyAdsLimitPerUser, DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser, 1))
@@ -1375,4 +1375,29 @@ export async function fetchAllAdminSnapshot(config: EarnMoneyConfig): Promise<{
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, USERS_COLLECTION);
   }
+}
+
+export async function fetchMonetagDirectLink(): Promise<string> {
+  try {
+    const res = await fetch('/api/earnmoney/ad-fallback-config');
+    if (!res.ok) return '';
+    const data = (await res.json()) as { monetagDirectLink?: unknown };
+    return typeof data.monetagDirectLink === 'string' ? data.monetagDirectLink.trim() : '';
+  } catch (err) {
+    console.error('[AdsConfig] Failed to fetch monetagDirectLink:', err);
+    return '';
+  }
+}
+
+export async function saveMonetagDirectLink(url: string): Promise<string> {
+  const res = await fetch('/api/earnmoney/ad-fallback-config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ monetagDirectLink: url.trim() }),
+  });
+  const data = (await res.json()) as { ok?: boolean; monetagDirectLink?: string; error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to save Monetag Direct Link.');
+  }
+  return typeof data.monetagDirectLink === 'string' ? data.monetagDirectLink.trim() : url.trim();
 }

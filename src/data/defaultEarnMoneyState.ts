@@ -116,10 +116,11 @@ export const DEFAULT_EARNMONEY_CONFIG: EarnMoneyConfig = {
   premiumAdsEnabled: true,
   premiumAdsBudget: 100,
   perAdViewReward: 0.01,
-  perAdClickReward: 0.02,
+  perAdClickReward: 0,
   dailyAdsLimitPerUser: 100,
   adsSlotPriceForAdvertiser: 5,
   monetagLink: DEFAULT_MONETAG_LINK,
+  monetagDirectLink: '',
 
   // 3. Maintenance Mode Settings
   maintenanceMode: false,

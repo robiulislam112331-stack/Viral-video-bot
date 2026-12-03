@@ -107,25 +107,45 @@ export function getMonetagDirectUrl(monetagLink?: string): string | null {
   return parsed.mode === 'url' && parsed.directUrl ? parsed.directUrl : null;
 }
 
-function openDirectUrlInNewTab(url: string): void {
+export function openDirectLinkUrl(url: string): boolean {
+  const clean = (url || '').trim();
+  if (!clean) return false;
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return false;
+    }
+  } catch (err) {
+    console.error('[Monetag] Invalid direct link URL:', err);
+    return false;
+  }
+
   const win = window as unknown as TelegramWebAppWindow;
   const tg = win.Telegram?.WebApp;
   if (tg && typeof tg.openLink === 'function') {
     try {
-      tg.openLink(url);
-      return;
-    } catch {
+      tg.openLink(clean);
+      return true;
+    } catch (err) {
+      console.error('[Monetag] Telegram WebApp openLink failed:', err);
       // fall through to anchor click
     }
   }
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.target = '_blank';
-  anchor.rel = 'noopener noreferrer';
-  anchor.style.display = 'none';
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
+
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = clean;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    return true;
+  } catch (err) {
+    console.error('[Monetag] Failed to open direct link:', err);
+    return false;
+  }
 }
 
 function ensureMonetagSdkLoaded(parsed: ParsedMonetagConfig): Promise<void> {
@@ -147,25 +167,38 @@ function ensureMonetagSdkLoaded(parsed: ParsedMonetagConfig): Promise<void> {
   }
 
   return new Promise((resolve) => {
-    const script = document.createElement('script');
-    script.src = parsed.srcUrl!;
-    script.async = true;
-    if (parsed.zoneId) script.setAttribute('data-zone', parsed.zoneId);
-    if (parsed.sdkFunc) script.setAttribute('data-sdk', parsed.sdkFunc);
-    script.onload = () => window.setTimeout(resolve, 150);
-    script.onerror = () => resolve();
-    document.head.appendChild(script);
-    window.setTimeout(resolve, 1200);
+    try {
+      const script = document.createElement('script');
+      script.src = parsed.srcUrl!;
+      script.async = true;
+      if (parsed.zoneId) script.setAttribute('data-zone', parsed.zoneId);
+      if (parsed.sdkFunc) script.setAttribute('data-sdk', parsed.sdkFunc);
+      script.onload = () => window.setTimeout(resolve, 150);
+      script.onerror = (err) => {
+        console.error('[Monetag] SDK script load error:', err);
+        resolve();
+      };
+      document.head.appendChild(script);
+      window.setTimeout(resolve, 1200);
+    } catch (err) {
+      console.error('[Monetag] Failed to append SDK script:', err);
+      resolve();
+    }
   });
 }
 
 export async function preloadMonetagSdk(monetagLink?: string): Promise<boolean> {
   if (typeof window === 'undefined') return false;
-  const parsed = parseMonetagConfig(monetagLink);
-  if (parsed.mode !== 'sdk' || !parsed.sdkFunc) return false;
-  await ensureMonetagSdkLoaded(parsed);
-  const win = window as unknown as Record<string, unknown>;
-  return typeof win[parsed.sdkFunc] === 'function';
+  try {
+    const parsed = parseMonetagConfig(monetagLink);
+    if (parsed.mode !== 'sdk' || !parsed.sdkFunc) return false;
+    await ensureMonetagSdkLoaded(parsed);
+    const win = window as unknown as Record<string, unknown>;
+    return typeof win[parsed.sdkFunc] === 'function';
+  } catch (err) {
+    console.error('[Monetag] preloadMonetagSdk failed:', err);
+    return false;
+  }
 }
 
 export const DEFAULT_AVATAR = '/src/assets/images/earnmoney_avatar_1795708537961.jpg';
@@ -283,21 +316,21 @@ export function openExternalTelegramLink(url: string): boolean {
 export async function triggerMonetagAd(monetagLink?: string): Promise<void> {
   const parsed = parseMonetagConfig(monetagLink);
   if (parsed.mode === 'url' && parsed.directUrl) {
-    openDirectUrlInNewTab(parsed.directUrl);
+    openDirectLinkUrl(parsed.directUrl);
     await new Promise((resolve) => window.setTimeout(resolve, 600));
     return;
   }
 
-  await ensureMonetagSdkLoaded(parsed);
-  const win = window as unknown as Record<string, unknown>;
-  const fn = parsed.sdkFunc ? win[parsed.sdkFunc] : undefined;
-  if (typeof fn === 'function') {
-    try {
+  try {
+    await ensureMonetagSdkLoaded(parsed);
+    const win = window as unknown as Record<string, unknown>;
+    const fn = parsed.sdkFunc ? win[parsed.sdkFunc] : undefined;
+    if (typeof fn === 'function') {
       await Promise.resolve((fn as () => Promise<unknown>)());
       return;
-    } catch {
-      // fallback wait if ad blocked or closed
     }
+  } catch (err) {
+    console.error('[Monetag] triggerMonetagAd failed:', err);
   }
   await new Promise((resolve) => window.setTimeout(resolve, 600));
 }
