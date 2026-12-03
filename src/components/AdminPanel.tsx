@@ -991,9 +991,9 @@ export const AdminPanel: React.FC = () => {
   // --- Render Auth Gate ---
   if (!authChecked) {
     return (
-      <div className="min-h-screen bg-[#070B09] text-white flex items-center justify-center p-4">
-        <div className="flex items-center gap-3 text-sm font-semibold text-zinc-300">
-          <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+      <div className="admin-scifi-shell min-h-screen flex items-center justify-center p-4">
+        <div className="admin-card rounded-2xl px-6 py-4 flex items-center gap-3 text-sm font-semibold text-orange-200">
+          <Loader2 className="w-5 h-5 animate-spin text-orange-400" />
           <span>Checking Firebase Admin Session...</span>
         </div>
       </div>
@@ -1002,17 +1002,17 @@ export const AdminPanel: React.FC = () => {
 
   if (!firebaseUser || !isAuthorizedAdmin) {
     return (
-      <div className="min-h-screen bg-[#070B09] text-white flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl border border-emerald-500/20 bg-[#0E1512] p-6 sm:p-8 shadow-2xl space-y-5">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+      <div className="admin-scifi-shell min-h-screen flex items-center justify-center p-4">
+        <div className="admin-card w-full max-w-md rounded-2xl p-6 sm:p-8 space-y-5">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-orange-500/25 to-amber-500/10 border border-orange-500/45 flex items-center justify-center text-orange-400 shadow-[0_0_20px_rgba(249,115,22,0.25)]">
               <Lock className="w-5 h-5" />
             </div>
             <div>
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-emerald-400">
+              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-orange-400">
                 Earn Money Control
               </p>
-              <h1 className="font-display text-xl font-bold text-white">
+              <h1 className="admin-heading text-2xl font-bold text-white">
                 {firebaseUser ? 'Admin Access Restricted' : 'Admin Login'}
               </h1>
             </div>
@@ -1020,7 +1020,7 @@ export const AdminPanel: React.FC = () => {
 
           {firebaseUser ? (
             <div className="space-y-4">
-              <div className="rounded-xl bg-red-500/10 border border-red-500/30 p-3.5 text-xs text-red-200 space-y-1">
+              <div className="rounded-xl bg-red-500/10 border border-red-500/35 p-3.5 text-xs text-red-200 space-y-1">
                 <p className="font-bold">Signed in as {firebaseUser.email || 'Unknown user'}</p>
                 <p>
                   Only the authorized administrator account can access this Firebase Admin Panel.
@@ -1029,7 +1029,7 @@ export const AdminPanel: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleLogout()}
-                className="w-full py-3 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-red-400/50 font-bold text-sm text-white transition-all flex items-center justify-center gap-2"
+                className="admin-btn-danger w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2"
               >
                 <LogOut className="w-4 h-4" />
                 <span>Sign Out &amp; Switch Account</span>
@@ -1050,7 +1050,7 @@ export const AdminPanel: React.FC = () => {
                   Admin Email
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Mail className="w-4 h-4 text-orange-400/70 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     id="admin-login-email"
                     type="email"
@@ -1063,7 +1063,7 @@ export const AdminPanel: React.FC = () => {
                       if (authError) setAuthError(null);
                     }}
                     placeholder="admin@example.com"
-                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none text-sm text-white"
+                    className="admin-input w-full pl-10 pr-3.5 py-2.5 rounded-xl text-sm"
                   />
                 </div>
               </div>
@@ -1076,7 +1076,7 @@ export const AdminPanel: React.FC = () => {
                   Password
                 </label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Lock className="w-4 h-4 text-orange-400/70 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     id="admin-login-password"
                     type={showAdminPassword ? 'text' : 'password'}
@@ -1089,13 +1089,13 @@ export const AdminPanel: React.FC = () => {
                       if (authError) setAuthError(null);
                     }}
                     placeholder="Enter admin password"
-                    className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none text-sm text-white"
+                    className="admin-input w-full pl-10 pr-10 py-2.5 rounded-xl text-sm"
                   />
                   <button
                     type="button"
                     onClick={() => setShowAdminPassword((prev) => !prev)}
                     aria-label={showAdminPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-200"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-orange-300 transition-colors"
                   >
                     {showAdminPassword ? (
                       <EyeOff className="w-4 h-4" />
@@ -1107,7 +1107,7 @@ export const AdminPanel: React.FC = () => {
               </div>
 
               {authError && (
-                <div className="flex items-center gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/35 text-xs text-red-300">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{authError}</span>
                 </div>
@@ -1116,7 +1116,7 @@ export const AdminPanel: React.FC = () => {
               <button
                 type="submit"
                 disabled={authLoading}
-                className="w-full py-3.5 rounded-xl bg-[#00944A] hover:bg-[#00A854] disabled:opacity-50 font-bold text-sm text-white transition-all flex items-center justify-center gap-2"
+                className="admin-btn-primary w-full py-3.5 rounded-xl disabled:opacity-50 font-bold text-sm flex items-center justify-center gap-2"
               >
                 {authLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1128,11 +1128,11 @@ export const AdminPanel: React.FC = () => {
             </form>
           )}
 
-          <div className="pt-4 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-500">
-            <a href="/" className="hover:text-emerald-400 transition-colors">
+          <div className="pt-4 border-t border-orange-500/20 flex items-center justify-between text-xs text-zinc-500">
+            <a href="/" className="hover:text-orange-400 transition-colors">
               &larr; Back to Mini App
             </a>
-            <span className="font-mono text-[11px] text-zinc-600">/admin</span>
+            <span className="font-mono text-[11px] text-orange-400/70">/admin</span>
           </div>
         </div>
       </div>
@@ -1140,22 +1140,88 @@ export const AdminPanel: React.FC = () => {
   }
 
   const adsBudgetEmpty = !premiumAdsEnabled || Number.parseFloat(premiumAdsBudget || '0') <= 0;
+  const activeRatioPct =
+    stats.totalUsers > 0 ? Math.min(100, Math.round((stats.activeUsers / stats.totalUsers) * 100)) : 0;
+  const budgetBarPct = adsBudgetEmpty
+    ? 0
+    : Math.min(100, Math.max(14, Math.round(Number(premiumAdsBudget || 0))));
+  const pendingBarPct =
+    withdrawals.length > 0
+      ? Math.min(100, Math.round((stats.pendingWithdrawals / withdrawals.length) * 100))
+      : stats.pendingWithdrawals > 0
+        ? 45
+        : 0;
+  const completedWithdrawCount = withdrawals.filter((w) => w.status === 'Completed').length;
+  const paidBarPct =
+    withdrawals.length > 0
+      ? Math.min(100, Math.round((completedWithdrawCount / withdrawals.length) * 100))
+      : stats.totalWithdrawAmount > 0
+        ? 100
+        : 0;
+
+  const navItems: {
+    id: AdminTab;
+    code: string;
+    label: string;
+    count?: number;
+    icon: React.ReactNode;
+  }[] = [
+    {
+      id: 'dashboard',
+      code: '01',
+      label: 'Dashboard',
+      icon: <LayoutDashboard className="w-4 h-4" />,
+    },
+    {
+      id: 'settings',
+      code: '02',
+      label: 'Settings',
+      icon: <Settings className="w-4 h-4" />,
+    },
+    {
+      id: 'withdraw_settings',
+      code: '03',
+      label: 'Withdraw Settings',
+      icon: <ShieldCheck className="w-4 h-4" />,
+    },
+    {
+      id: 'tasks',
+      code: '04',
+      label: 'Tasks',
+      count: stats.totalTasks,
+      icon: <ClipboardList className="w-4 h-4" />,
+    },
+    {
+      id: 'users',
+      code: '05',
+      label: 'Users',
+      count: stats.totalUsers,
+      icon: <Users className="w-4 h-4" />,
+    },
+    {
+      id: 'withdrawals',
+      code: '06',
+      label: 'Withdraws',
+      count: stats.pendingWithdrawals,
+      icon: <Wallet className="w-4 h-4" />,
+    },
+  ];
 
   return (
-    <div className="min-h-screen bg-[#070B09] text-zinc-100 pb-20">
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-[#0A100D]/95 backdrop-blur-md">
-        <div className="mx-auto max-w-6xl px-4 py-3.5 flex items-center justify-between gap-3">
+    <div className="admin-scifi-shell min-h-screen flex flex-col">
+      {/* Top Control Header */}
+      <header className="sticky top-0 z-30 border-b border-orange-500/25 bg-[#06070B]/92 backdrop-blur-md shadow-[0_4px_24px_rgba(0,0,0,0.6)]">
+        <div className="mx-auto max-w-[1440px] px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#00944A] flex items-center justify-center text-white shadow-lg shadow-emerald-950/50 shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 flex items-center justify-center text-[#090A0F] shadow-[0_0_20px_rgba(249,115,22,0.45)] shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="font-display text-base sm:text-lg font-bold text-white truncate">
-                {botName || 'Earn Money'} — Admin Panel
+              <h1 className="admin-heading text-lg sm:text-xl font-bold text-white truncate">
+                {botName || 'Earn Money'}
               </h1>
-              <p className="text-[11px] text-zinc-400 truncate">
-                Live Firebase Firestore Configuration &amp; User Management
+              <p className="text-[11px] text-orange-300/75 truncate">
+                Admin Control Center &middot; Live Firebase Firestore
               </p>
             </div>
           </div>
@@ -1163,16 +1229,16 @@ export const AdminPanel: React.FC = () => {
           <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
             {dbStatus && (
               <div
-                className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap ${
                   dbStatus.connected
-                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                    : 'bg-red-500/15 border-red-500/40 text-red-300'
+                    ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300 shadow-[0_0_16px_rgba(16,185,129,0.2)]'
+                    : 'bg-red-500/15 border-red-500/45 text-red-300'
                 }`}
               >
                 <Database className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {dbStatus.connected
-                    ? 'Database: Connected ✅ Firebase Firestore'
+                    ? 'Database: Connected'
                     : 'Connect Database to Save Permanently'}
                 </span>
               </div>
@@ -1181,21 +1247,21 @@ export const AdminPanel: React.FC = () => {
               type="button"
               onClick={() => void fetchOverview()}
               disabled={loadingOverview}
-              className="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-xs font-semibold text-zinc-300 flex items-center gap-1.5"
+              className="admin-btn-ghost px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingOverview ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
             <a
               href="/"
-              className="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-emerald-500/40 text-xs font-semibold text-emerald-400"
+              className="admin-btn-ghost px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0"
             >
               Open Bot
             </a>
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:text-red-400 text-zinc-400"
+              className="admin-btn-danger p-2 rounded-xl shrink-0"
               aria-label="Logout"
               title={firebaseUser.email || 'Sign Out'}
             >
@@ -1204,49 +1270,43 @@ export const AdminPanel: React.FC = () => {
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="mx-auto max-w-6xl px-4 pb-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
-          {[
-            { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
-            { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
-            {
-              id: 'withdraw_settings',
-              label: 'Withdraw Settings',
-              icon: <ShieldCheck className="w-4 h-4" />,
-            },
-            { id: 'tasks', label: `Tasks (${stats.totalTasks})`, icon: <ClipboardList className="w-4 h-4" /> },
-            { id: 'users', label: `Users (${stats.totalUsers})`, icon: <Users className="w-4 h-4" /> },
-            {
-              id: 'withdrawals',
-              label: `Withdraws (${stats.pendingWithdrawals})`,
-              icon: <Wallet className="w-4 h-4" />,
-            },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id as AdminTab)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap transition-all ${
-                activeTab === tab.id
-                  ? 'bg-[#00944A] text-white shadow-md shadow-emerald-950/50'
-                  : 'bg-zinc-900/90 text-zinc-400 border border-zinc-800 hover:text-white'
-              }`}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-            </button>
-          ))}
-        </div>
+        {/* Mobile Scrollable Tab Bar */}
+        <nav
+          aria-label="Admin sections mobile"
+          className="lg:hidden border-t border-orange-500/15 px-3 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar bg-[#07090E]/95"
+        >
+          {navItems.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all duration-200 ${
+                  isActive
+                    ? 'bg-gradient-to-r from-orange-500/30 to-amber-500/15 border border-orange-500/70 text-orange-200 shadow-[0_0_16px_rgba(249,115,22,0.28)]'
+                    : 'bg-[#0C0F16] border border-orange-500/15 text-zinc-400 hover:text-orange-200 hover:border-orange-500/35'
+                }`}
+              >
+                <span className="font-mono text-[10px] text-orange-400/90">{tab.code} //</span>
+                <span>{tab.label}</span>
+                {tab.count !== undefined && (
+                  <span className="font-mono text-[10px] text-orange-300/90">({tab.count})</span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
       {/* Toast Banner */}
       {banner && (
         <div className="fixed bottom-5 right-5 z-50 max-w-sm">
           <div
-            className={`flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-2xl text-xs font-bold ${
+            className={`flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-2xl text-xs font-bold backdrop-blur-md ${
               banner.type === 'ok'
-                ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200'
-                : 'bg-red-950/95 border-red-500/40 text-red-200'
+                ? 'bg-[#061810]/95 border-emerald-500/50 text-emerald-200 shadow-[0_0_24px_rgba(16,185,129,0.25)]'
+                : 'bg-[#1A0808]/95 border-red-500/50 text-red-200 shadow-[0_0_24px_rgba(239,68,68,0.25)]'
             }`}
           >
             {banner.type === 'ok' ? (
@@ -1259,296 +1319,462 @@ export const AdminPanel: React.FC = () => {
         </div>
       )}
 
-      <main className="mx-auto max-w-6xl px-4 pt-6 space-y-6">
-        {dbStatus && !dbStatus.connected && (
-          <section className="rounded-2xl border border-red-500/50 bg-red-950/25 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <p className="font-display text-sm font-extrabold text-red-200">
-                  Connect Database to Save Permanently
-                </p>
-                <p className="text-xs text-red-300/90">
-                  {dbStatus.error ||
-                    'Unable to reach Firebase Firestore. Verify your Firebase config and Firestore security rules.'}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => void fetchOverview()}
-              className="px-3.5 py-2 rounded-xl bg-red-500/20 border border-red-400/40 hover:bg-red-500/30 text-xs font-bold text-red-100 shrink-0"
-            >
-              Recheck Connection
-            </button>
-          </section>
-        )}
-
-        {/* TOP SECTION: MAINTENANCE MODE (Always at Top of Admin Panel) */}
-        <section
-          className={`rounded-2xl border p-5 transition-colors ${
-            maintenanceMode
-              ? 'border-amber-500/50 bg-amber-950/15'
-              : 'border-zinc-800/90 bg-[#0E1512]'
-          }`}
+      {/* Workspace Shell: Left Sidebar + Main Viewport */}
+      <div className="mx-auto w-full max-w-[1440px] flex-1 flex">
+        {/* Desktop Left Sidebar */}
+        <aside
+          aria-label="Admin sections"
+          className="hidden lg:flex lg:flex-col lg:w-64 xl:w-72 shrink-0 border-r border-orange-500/20 bg-[#07090E]/90 backdrop-blur-md sticky top-[65px] h-[calc(100vh-65px)] p-4 justify-between"
         >
-          <form onSubmit={handleSaveMaintenance} className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                    maintenanceMode
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                      : 'bg-zinc-900 text-emerald-400 border border-zinc-800'
+          <div className="space-y-1.5">
+            <p className="px-3 pb-2 font-mono text-[10px] uppercase tracking-[0.2em] text-orange-400/75">
+              Navigation Matrix
+            </p>
+            {navItems.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all duration-200 ${
+                    isActive
+                      ? 'bg-gradient-to-r from-orange-500/25 via-amber-500/12 to-transparent border-orange-500/65 text-orange-200 shadow-[0_0_20px_rgba(249,115,22,0.22)]'
+                      : 'border-transparent text-zinc-400 hover:text-orange-100 hover:bg-orange-500/10 hover:border-orange-500/25'
                   }`}
                 >
-                  <Wrench className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="font-display text-base font-bold text-white">Maintenance Mode</h2>
-                  <p className="text-xs text-zinc-400">
-                    When ON, only the configured Admin ID can enter the bot; all other users see Maintenance Message.
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`shrink-0 ${isActive ? 'text-orange-400' : 'text-zinc-500'}`}
+                    >
+                      {tab.icon}
+                    </span>
+                    <span className="font-mono text-xs font-bold tracking-wide truncate">
+                      {tab.code} // {tab.label}
+                    </span>
+                  </span>
+                  {tab.count !== undefined && (
+                    <span
+                      className={`font-mono text-[11px] font-bold tabular-nums shrink-0 ${
+                        isActive ? 'text-orange-300' : 'text-zinc-500'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="admin-subpanel rounded-xl p-3.5 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-400">Operator</span>
+              <span className="font-mono text-[11px] font-semibold text-orange-300 truncate max-w-[130px]">
+                {firebaseUser.email || 'Admin'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-400">Firebase Sync</span>
+              <span className="font-mono text-[11px] font-bold text-emerald-400">
+                {dbStatus?.connected ? 'LIVE' : 'OFFLINE'}
+              </span>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Content Viewport */}
+        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 pt-6 pb-20 space-y-6">
+          {dbStatus && !dbStatus.connected && (
+            <section className="rounded-2xl border border-red-500/50 bg-red-950/25 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_0_24px_rgba(239,68,68,0.15)]">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="admin-heading text-sm font-extrabold text-red-200">
+                    Connect Database to Save Permanently
+                  </p>
+                  <p className="text-xs text-red-300/90">
+                    {dbStatus.error ||
+                      'Unable to reach Firebase Firestore. Verify your Firebase config and Firestore security rules.'}
                   </p>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => void fetchOverview()}
+                className="admin-btn-danger px-3.5 py-2 rounded-xl text-xs font-bold shrink-0"
+              >
+                Recheck Connection
+              </button>
+            </section>
+          )}
 
-              <div className="flex items-center gap-2.5">
-                {maintenanceSavedMsg && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 text-xs font-bold">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    {maintenanceSavedMsg}
-                  </span>
-                )}
+          {/* TOP SECTION: MAINTENANCE MODE (Always at Top of Admin Panel) */}
+          <section
+            className={`admin-card rounded-2xl p-5 transition-all duration-200 ${
+              maintenanceMode ? '!border-amber-400/70 !shadow-[0_0_28px_rgba(245,158,11,0.22)]' : ''
+            }`}
+          >
+            <form onSubmit={handleSaveMaintenance} className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center border ${
+                      maintenanceMode
+                        ? 'bg-amber-500/20 text-amber-300 border-amber-400/50 shadow-[0_0_16px_rgba(245,158,11,0.28)]'
+                        : 'bg-orange-500/12 text-orange-400 border-orange-500/30'
+                    }`}
+                  >
+                    <Wrench className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="admin-heading text-lg font-bold text-white">Maintenance Mode</h2>
+                    <p className="text-xs text-zinc-400">
+                      When ON, only the configured Admin ID can enter the bot; all other users see Maintenance Message.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  {maintenanceSavedMsg && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {maintenanceSavedMsg}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMaintenanceMode((prev) => !prev);
+                      setMaintenanceSavedMsg(null);
+                    }}
+                    className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition-all duration-200 ${
+                      maintenanceMode
+                        ? 'admin-btn-primary'
+                        : 'admin-btn-ghost'
+                    }`}
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                    <span>Maintenance Mode: {maintenanceMode ? 'ON' : 'OFF'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="md:col-span-2">
+                  <label
+                    htmlFor="admin-maintenance-msg"
+                    className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                  >
+                    Maintenance Message
+                  </label>
+                  <input
+                    id="admin-maintenance-msg"
+                    type="text"
+                    required
+                    value={maintenanceMessage}
+                    onChange={(e) => {
+                      setMaintenanceMessage(e.target.value);
+                      setMaintenanceSavedMsg(null);
+                    }}
+                    placeholder="Bot is under maintenance. New features coming soon. Please try again later."
+                    className="admin-input w-full px-3.5 py-2.5 rounded-xl text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="admin-maintenance-id"
+                    className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                  >
+                    Admin User ID (Bypass)
+                  </label>
+                  <input
+                    id="admin-maintenance-id"
+                    type="text"
+                    value={maintenanceAdminId}
+                    onChange={(e) => {
+                      setMaintenanceAdminId(e.target.value);
+                      setMaintenanceSavedMsg(null);
+                    }}
+                    placeholder="e.g. 74920184"
+                    className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
                 <button
-                  type="button"
-                  onClick={() => {
-                    setMaintenanceMode((prev) => !prev);
-                    setMaintenanceSavedMsg(null);
-                  }}
-                  className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 border transition-all ${
-                    maintenanceMode
-                      ? 'bg-amber-500 text-black border-amber-400'
-                      : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:border-emerald-500/40'
-                  }`}
+                  type="submit"
+                  disabled={savingSection === 'maintenance'}
+                  className="admin-btn-primary px-5 py-2.5 rounded-xl disabled:opacity-50 font-bold text-xs flex items-center gap-2"
                 >
-                  <Power className="w-3.5 h-3.5" />
-                  <span>Maintenance Mode: {maintenanceMode ? 'ON' : 'OFF'}</span>
+                  {savingSection === 'maintenance' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5" />
+                  )}
+                  <span>Save Maintenance Settings</span>
                 </button>
               </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="md:col-span-2">
-                <label
-                  htmlFor="admin-maintenance-msg"
-                  className="block text-xs font-semibold text-zinc-300 mb-1.5"
-                >
-                  Maintenance Message
-                </label>
-                <input
-                  id="admin-maintenance-msg"
-                  type="text"
-                  required
-                  value={maintenanceMessage}
-                  onChange={(e) => {
-                    setMaintenanceMessage(e.target.value);
-                    setMaintenanceSavedMsg(null);
-                  }}
-                  placeholder="Bot is under maintenance. New features coming soon. Please try again later."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none text-sm text-white"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="admin-maintenance-id"
-                  className="block text-xs font-semibold text-zinc-300 mb-1.5"
-                >
-                  Admin User ID (Bypass)
-                </label>
-                <input
-                  id="admin-maintenance-id"
-                  type="text"
-                  value={maintenanceAdminId}
-                  onChange={(e) => {
-                    setMaintenanceAdminId(e.target.value);
-                    setMaintenanceSavedMsg(null);
-                  }}
-                  placeholder="e.g. 74920184"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <button
-                type="submit"
-                disabled={savingSection === 'maintenance'}
-                className="px-5 py-2.5 rounded-xl bg-[#00944A] hover:bg-[#00A854] disabled:opacity-50 font-bold text-xs text-white flex items-center gap-2"
-              >
-                {savingSection === 'maintenance' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Check className="w-3.5 h-3.5" />
-                )}
-                <span>Save Maintenance Settings</span>
-              </button>
-            </div>
-          </form>
-        </section>
-
-        {/* 1. DASHBOARD TAB */}
-        {activeTab === 'dashboard' && (
-          <section className="space-y-5">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-5">
-                <p className="text-xs font-semibold text-zinc-400">Total Users</p>
-                <p className="mt-2 font-display text-3xl font-extrabold text-white tabular-nums">
-                  {stats.totalUsers}
-                </p>
-                <p className="mt-1 text-[11px] text-emerald-400">
-                  {stats.activeUsers} Active &middot; {stats.blockedUsers} Blocked
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-5">
-                <p className="text-xs font-semibold text-zinc-400">Ads Slot Budget</p>
-                <p className="mt-2 font-display text-3xl font-extrabold text-white tabular-nums">
-                  {Number(premiumAdsBudget || 0).toFixed(2)}
-                </p>
-                <p className="mt-1 text-[11px] text-zinc-500">
-                  {adsBudgetEmpty ? 'Premium Ads Slot Empty' : 'USDT Remaining'}
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-5">
-                <p className="text-xs font-semibold text-zinc-400">Pending Withdrawals</p>
-                <p className="mt-2 font-display text-3xl font-extrabold text-amber-400 tabular-nums">
-                  {stats.pendingWithdrawals}
-                </p>
-                <p className="mt-1 text-[11px] text-zinc-500">Awaiting Approval</p>
-              </div>
-
-              <div className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-5">
-                <p className="text-xs font-semibold text-zinc-400">Total Paid Out</p>
-                <p className="mt-2 font-display text-3xl font-extrabold text-emerald-400 tabular-nums">
-                  {stats.totalWithdrawAmount.toFixed(2)}
-                </p>
-                <p className="mt-1 text-[11px] text-zinc-500">USDT (BEP20)</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-display text-base font-bold text-white">Active Config</h2>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('settings')}
-                    className="text-xs font-bold text-emerald-400 hover:underline"
-                  >
-                    Edit Settings &rarr;
-                  </button>
-                </div>
-                <div className="space-y-2 text-xs">
-                  <div className="flex justify-between py-1.5 border-b border-zinc-800/70">
-                    <span className="text-zinc-400">Bot Name</span>
-                    <span className="font-bold text-white">{botName}</span>
-                  </div>
-                  <div className="flex justify-between py-1.5 border-b border-zinc-800/70">
-                    <span className="text-zinc-400">Refer Bonus</span>
-                    <span className="font-mono font-bold text-emerald-400">
-                      +{Number(referBonusAmount || 0).toFixed(2)} USDT ({referBonusType})
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-1.5 border-b border-zinc-800/70">
-                    <span className="text-zinc-400">Reward Per Ad View</span>
-                    <span className="font-mono font-bold text-emerald-400">
-                      ${Number(perAdViewReward || 0).toFixed(4)} USDT
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-1.5 border-b border-zinc-800/70">
-                    <span className="text-zinc-400">Withdraw Unlock Ads</span>
-                    <span className="font-mono font-bold text-emerald-400">
-                      {Number(withdrawRequiredAds || 0)} Ads
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-1.5 border-b border-zinc-800/70">
-                    <span className="text-zinc-400">Min / Max Withdraw</span>
-                    <span className="font-mono font-bold text-emerald-400">
-                      ${Number(minWithdrawAmount || 0).toFixed(2)} /{' '}
-                      {Number(maxWithdrawAmount || 0) > 0
-                        ? `$${Number(maxWithdrawAmount).toFixed(2)}`
-                        : 'Unlimited'}{' '}
-                      USDT
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-1.5">
-                    <span className="text-zinc-400">Withdraw Fee</span>
-                    <span className="font-mono font-bold text-emerald-400">
-                      {Number(withdrawFeePercent || 0)}%
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-5 space-y-3">
-                <h2 className="font-display text-base font-bold text-white">Quick Actions</h2>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('settings')}
-                    className="p-3.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-emerald-500/40 text-left"
-                  >
-                    <Settings className="w-4 h-4 text-emerald-400 mb-1.5" />
-                    <p className="text-xs font-bold text-white">All Settings</p>
-                    <p className="text-[11px] text-zinc-500">Refer, Ads &amp; General</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('withdraw_settings')}
-                    className="p-3.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-emerald-500/40 text-left"
-                  >
-                    <ShieldCheck className="w-4 h-4 text-emerald-400 mb-1.5" />
-                    <p className="text-xs font-bold text-white">Withdraw Settings</p>
-                    <p className="text-[11px] text-zinc-500">Unlock Ads, Limits &amp; Fee</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('tasks')}
-                    className="p-3.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-emerald-500/40 text-left"
-                  >
-                    <ClipboardList className="w-4 h-4 text-emerald-400 mb-1.5" />
-                    <p className="text-xs font-bold text-white">Manage Tasks</p>
-                    <p className="text-[11px] text-zinc-500">Add, Edit &amp; Toggle</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('withdrawals')}
-                    className="p-3.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-emerald-500/40 text-left"
-                  >
-                    <Wallet className="w-4 h-4 text-emerald-400 mb-1.5" />
-                    <p className="text-xs font-bold text-white">Withdrawals</p>
-                    <p className="text-[11px] text-zinc-500">Approve or Reject</p>
-                  </button>
-                </div>
-              </div>
-            </div>
+            </form>
           </section>
-        )}
+
+          {/* 1. DASHBOARD TAB */}
+          {activeTab === 'dashboard' && (
+            <section className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                {/* Stat 1: Total Users */}
+                <div className="admin-card rounded-2xl p-5 flex flex-col justify-between gap-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold text-zinc-400">Total Users</p>
+                      <p className="mt-1.5 admin-heading text-3xl font-extrabold text-white tabular-nums admin-glow-balance">
+                        {stats.totalUsers}
+                      </p>
+                    </div>
+                    <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/35 flex items-center justify-center text-orange-400 shrink-0">
+                      <Users className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-emerald-400 font-medium">
+                        {stats.activeUsers} Active &middot; {stats.blockedUsers} Blocked
+                      </span>
+                      <span className="font-mono text-orange-300 tabular-nums">{activeRatioPct}%</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden border border-orange-500/20">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-orange-500 to-emerald-400 transition-all duration-300"
+                        style={{ width: `${activeRatioPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Stat 2: Ads Slot Budget */}
+                <div className="admin-card rounded-2xl p-5 flex flex-col justify-between gap-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold text-zinc-400">Ads Slot Budget</p>
+                      <p className="mt-1.5 admin-heading text-3xl font-extrabold text-orange-300 tabular-nums admin-glow-balance">
+                        {Number(premiumAdsBudget || 0).toFixed(2)}
+                      </p>
+                    </div>
+                    <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/35 flex items-center justify-center text-orange-400 shrink-0">
+                      <PlayCircle className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className={adsBudgetEmpty ? 'text-red-400 font-medium' : 'text-zinc-400'}>
+                        {adsBudgetEmpty ? 'Premium Ads Slot Empty' : 'USDT Remaining'}
+                      </span>
+                      <svg viewBox="0 0 64 16" className="w-16 h-4 text-orange-400" aria-hidden="true">
+                        <polyline
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points="2,13 14,10 26,11 38,5 50,7 62,2"
+                        />
+                      </svg>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden border border-orange-500/20">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-orange-600 to-amber-400 transition-all duration-300"
+                        style={{ width: `${budgetBarPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Stat 3: Pending Withdrawals */}
+                <div className="admin-card rounded-2xl p-5 flex flex-col justify-between gap-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold text-zinc-400">Pending Withdrawals</p>
+                      <p className="mt-1.5 admin-heading text-3xl font-extrabold text-amber-400 tabular-nums admin-glow-balance">
+                        {stats.pendingWithdrawals}
+                      </p>
+                    </div>
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400 shrink-0">
+                      <Clock className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-zinc-400">Awaiting Approval</span>
+                      <svg viewBox="0 0 64 16" className="w-16 h-4 text-amber-400" aria-hidden="true">
+                        <polyline
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points="2,11 16,12 28,6 42,9 52,4 62,6"
+                        />
+                      </svg>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden border border-orange-500/20">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-300"
+                        style={{ width: `${pendingBarPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Stat 4: Total Paid Out */}
+                <div className="admin-card rounded-2xl p-5 flex flex-col justify-between gap-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold text-zinc-400">Total Paid Out</p>
+                      <p className="mt-1.5 admin-heading text-3xl font-extrabold text-emerald-400 tabular-nums admin-glow-emerald">
+                        {stats.totalWithdrawAmount.toFixed(2)}
+                      </p>
+                    </div>
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400 shrink-0">
+                      <Wallet className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-zinc-400">USDT (BEP20)</span>
+                      <svg viewBox="0 0 64 16" className="w-16 h-4 text-emerald-400" aria-hidden="true">
+                        <polyline
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points="2,14 15,12 27,8 39,9 51,4 62,2"
+                        />
+                      </svg>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden border border-emerald-500/25">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-amber-400 transition-all duration-300"
+                        style={{ width: `${paidBarPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="admin-card rounded-2xl p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="admin-heading text-lg font-bold text-white">Active Config</h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('settings')}
+                      className="text-xs font-bold text-orange-400 hover:text-orange-300 transition-colors"
+                    >
+                      Edit Settings &rarr;
+                    </button>
+                  </div>
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between py-1.5 border-b border-orange-500/15">
+                      <span className="text-zinc-400">Bot Name</span>
+                      <span className="font-bold text-white">{botName}</span>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-orange-500/15">
+                      <span className="text-zinc-400">Refer Bonus</span>
+                      <span className="font-mono font-bold text-orange-300">
+                        +{Number(referBonusAmount || 0).toFixed(2)} USDT ({referBonusType})
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-orange-500/15">
+                      <span className="text-zinc-400">Reward Per Ad View</span>
+                      <span className="font-mono font-bold text-orange-300">
+                        ${Number(perAdViewReward || 0).toFixed(4)} USDT
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-orange-500/15">
+                      <span className="text-zinc-400">Withdraw Unlock Ads</span>
+                      <span className="font-mono font-bold text-orange-300">
+                        {Number(withdrawRequiredAds || 0)} Ads
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-orange-500/15">
+                      <span className="text-zinc-400">Min / Max Withdraw</span>
+                      <span className="font-mono font-bold text-orange-300">
+                        ${Number(minWithdrawAmount || 0).toFixed(2)} /{' '}
+                        {Number(maxWithdrawAmount || 0) > 0
+                          ? `$${Number(maxWithdrawAmount).toFixed(2)}`
+                          : 'Unlimited'}{' '}
+                        USDT
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1.5">
+                      <span className="text-zinc-400">Withdraw Fee</span>
+                      <span className="font-mono font-bold text-orange-300">
+                        {Number(withdrawFeePercent || 0)}%
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="admin-card rounded-2xl p-5 space-y-3">
+                  <h2 className="admin-heading text-lg font-bold text-white">Quick Actions</h2>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('settings')}
+                      className="admin-subpanel p-3.5 rounded-xl hover:border-orange-500/55 hover:shadow-[0_0_16px_rgba(249,115,22,0.18)] transition-all duration-200 text-left"
+                    >
+                      <Settings className="w-4 h-4 text-orange-400 mb-1.5" />
+                      <p className="text-xs font-bold text-white">All Settings</p>
+                      <p className="text-[11px] text-zinc-500">Refer, Ads &amp; General</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('withdraw_settings')}
+                      className="admin-subpanel p-3.5 rounded-xl hover:border-orange-500/55 hover:shadow-[0_0_16px_rgba(249,115,22,0.18)] transition-all duration-200 text-left"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-orange-400 mb-1.5" />
+                      <p className="text-xs font-bold text-white">Withdraw Settings</p>
+                      <p className="text-[11px] text-zinc-500">Unlock Ads, Limits &amp; Fee</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('tasks')}
+                      className="admin-subpanel p-3.5 rounded-xl hover:border-orange-500/55 hover:shadow-[0_0_16px_rgba(249,115,22,0.18)] transition-all duration-200 text-left"
+                    >
+                      <ClipboardList className="w-4 h-4 text-orange-400 mb-1.5" />
+                      <p className="text-xs font-bold text-white">Manage Tasks</p>
+                      <p className="text-[11px] text-zinc-500">Add, Edit &amp; Toggle</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('withdrawals')}
+                      className="admin-subpanel p-3.5 rounded-xl hover:border-orange-500/55 hover:shadow-[0_0_16px_rgba(249,115,22,0.18)] transition-all duration-200 text-left"
+                    >
+                      <Wallet className="w-4 h-4 text-orange-400 mb-1.5" />
+                      <p className="text-xs font-bold text-white">Withdrawals</p>
+                      <p className="text-[11px] text-zinc-500">Approve or Reject</p>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
 
         {/* 2. SETTINGS TAB */}
         {activeTab === 'settings' && (
           <div className="space-y-6">
             {/* A. REFER SYSTEM SETTINGS */}
-            <section className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-5 sm:p-6">
+            <section className="admin-card rounded-2xl p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                  <div className="w-10 h-10 rounded-xl bg-orange-500/15 border border-orange-500/35 flex items-center justify-center text-orange-400">
                     <Users className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="font-display text-lg font-bold text-white">
+                    <h2 className="admin-heading text-lg font-bold text-white">
                       Refer System Settings
                     </h2>
                     <p className="text-xs text-zinc-400">
@@ -1584,7 +1810,7 @@ export const AdminPanel: React.FC = () => {
                         setReferBonusAmount(e.target.value);
                         setReferSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                   </div>
 
@@ -1602,7 +1828,7 @@ export const AdminPanel: React.FC = () => {
                         setReferBonusType(e.target.value as ReferBonusType);
                         setReferSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl text-sm"
                     >
                       <option value="instant">Instant</option>
                       <option value="after_activation">After Activation Rule Complete</option>
@@ -1627,14 +1853,14 @@ export const AdminPanel: React.FC = () => {
                         setMaxReferPerUser(e.target.value);
                         setReferSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                   </div>
                 </div>
 
                 {/* Refer Activation Rule Group */}
-                <div className="rounded-xl border border-zinc-800 bg-[#070B09]/70 p-4 space-y-3">
-                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                <div className="admin-subpanel rounded-xl p-4 space-y-3">
+                  <p className="text-xs font-bold uppercase tracking-wider text-orange-400">
                     Refer Activation Rule (0 = No Need)
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1656,7 +1882,7 @@ export const AdminPanel: React.FC = () => {
                           setReferMinAdsWatched(e.target.value);
                           setReferSavedMsg(null);
                         }}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#0E1512] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                        className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                       />
                     </div>
 
@@ -1678,7 +1904,7 @@ export const AdminPanel: React.FC = () => {
                           setReferMinChannelsJoined(e.target.value);
                           setReferSavedMsg(null);
                         }}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#0E1512] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                        className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                       />
                     </div>
 
@@ -1700,7 +1926,7 @@ export const AdminPanel: React.FC = () => {
                           setReferMinTasksCompleted(e.target.value);
                           setReferSavedMsg(null);
                         }}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#0E1512] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                        className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                       />
                     </div>
                   </div>
@@ -1723,7 +1949,7 @@ export const AdminPanel: React.FC = () => {
                       setReferSavedMsg(null);
                     }}
                     placeholder="https://t.me/moneyxearnbot?start=ref_[USER_ID]"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                    className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                   />
                 </div>
 
@@ -1731,7 +1957,7 @@ export const AdminPanel: React.FC = () => {
                   <button
                     type="submit"
                     disabled={savingSection === 'refer'}
-                    className="px-6 py-3 rounded-xl bg-[#00944A] hover:bg-[#00A854] disabled:opacity-50 font-bold text-sm text-white flex items-center gap-2"
+                    className="admin-btn-primary px-6 py-3 rounded-xl disabled:opacity-50 font-bold text-sm flex items-center gap-2"
                   >
                     {savingSection === 'refer' ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -1748,25 +1974,25 @@ export const AdminPanel: React.FC = () => {
             </section>
 
             {/* B. PREMIUM ADS SLOT SETTINGS */}
-            <section className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-5 sm:p-6">
+            <section className="admin-card rounded-2xl p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                  <div className="w-10 h-10 rounded-xl bg-orange-500/15 border border-orange-500/35 flex items-center justify-center text-orange-400">
                     <PlayCircle className="w-5 h-5" />
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <h2 className="font-display text-lg font-bold text-white">
+                      <h2 className="admin-heading text-lg font-bold text-white">
                         Premium Ads Slot
                       </h2>
                       {adsBudgetEmpty && (
-                        <span className="px-2 py-0.5 rounded-md bg-red-500/20 text-red-300 text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-md bg-red-500/20 border border-red-500/35 text-red-300 text-[10px] font-bold">
                           SLOT EMPTY
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-zinc-400">
-                      Control Ads ON/OFF, total ads budget, view/click rewards, daily limits, and advertiser slot price.
+                      Control Ads ON/OFF, total ads budget, view reward, daily limits, and advertiser slot price.
                     </p>
                   </div>
                 </div>
@@ -1784,10 +2010,8 @@ export const AdminPanel: React.FC = () => {
                       setPremiumAdsEnabled((prev) => !prev);
                       setAdsSavedMsg(null);
                     }}
-                    className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 border transition-all ${
-                      premiumAdsEnabled
-                        ? 'bg-[#00944A] text-white border-emerald-400'
-                        : 'bg-zinc-900 text-zinc-400 border-zinc-700'
+                    className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition-all duration-200 ${
+                      premiumAdsEnabled ? 'admin-btn-success' : 'admin-btn-ghost'
                     }`}
                   >
                     <Power className="w-3.5 h-3.5" />
@@ -1816,7 +2040,7 @@ export const AdminPanel: React.FC = () => {
                         setPremiumAdsBudget(e.target.value);
                         setAdsSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                   </div>
 
@@ -1838,7 +2062,7 @@ export const AdminPanel: React.FC = () => {
                         setPerAdViewReward(e.target.value);
                         setAdsSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                   </div>
 
@@ -1861,7 +2085,7 @@ export const AdminPanel: React.FC = () => {
                         setDailyAdsLimitPerUser(e.target.value);
                         setAdsSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                   </div>
 
@@ -1880,7 +2104,7 @@ export const AdminPanel: React.FC = () => {
                         Math.max(0, Number.parseInt(dailyAdsLimitPerUser || '0', 10) || 0) *
                         (Number.parseFloat(perAdViewReward || '0') || 0)
                       ).toFixed(4)} USDT`}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09]/70 border border-zinc-800/80 font-mono text-sm font-bold text-emerald-400 outline-none cursor-default"
+                      className="admin-subpanel w-full px-3.5 py-2.5 rounded-xl font-mono text-sm font-bold text-orange-300 outline-none cursor-default"
                     />
                   </div>
 
@@ -1902,7 +2126,7 @@ export const AdminPanel: React.FC = () => {
                         setAdsSlotPriceForAdvertiser(e.target.value);
                         setAdsSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                   </div>
 
@@ -1923,7 +2147,7 @@ export const AdminPanel: React.FC = () => {
                         setAdsSavedMsg(null);
                       }}
                       placeholder="<script src='//libtl.com/sdk.js' data-zone='12394698' data-sdk='show_12394698'></script> or https://..."
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-xs text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
                     />
                     <p className="mt-1 text-[11px] text-zinc-500">
                       Paste your Monetag SDK script tag, Zone ID, or Direct Ad URL. Updates live for all ad slots.
@@ -1946,7 +2170,7 @@ export const AdminPanel: React.FC = () => {
                         setAdsSavedMsg(null);
                       }}
                       placeholder="https://otieu.com/4/..."
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-xs text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
                     />
                     <p className="mt-1 text-[11px] text-zinc-500">
                       Opened automatically as a 5-second fallback if the Monetag SDK is not loaded or returns no fill.
@@ -1958,7 +2182,7 @@ export const AdminPanel: React.FC = () => {
                   <button
                     type="submit"
                     disabled={savingSection === 'ads'}
-                    className="px-6 py-3 rounded-xl bg-[#00944A] hover:bg-[#00A854] disabled:opacity-50 font-bold text-sm text-white flex items-center gap-2"
+                    className="admin-btn-primary px-6 py-3 rounded-xl disabled:opacity-50 font-bold text-sm flex items-center gap-2"
                   >
                     {savingSection === 'ads' ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -1975,10 +2199,10 @@ export const AdminPanel: React.FC = () => {
             </section>
 
             {/* C. GENERAL BOT & MINI APP SETTINGS */}
-            <section className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-5 sm:p-6">
+            <section className="admin-card rounded-2xl p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                 <div>
-                  <h2 className="font-display text-lg font-bold text-white">
+                  <h2 className="admin-heading text-lg font-bold text-white">
                     General Bot &amp; Mini App Settings
                   </h2>
                   <p className="text-xs text-zinc-400">
@@ -2011,7 +2235,7 @@ export const AdminPanel: React.FC = () => {
                         setBotName(e.target.value);
                         setGeneralSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl text-sm"
                     />
                   </div>
 
@@ -2031,7 +2255,7 @@ export const AdminPanel: React.FC = () => {
                         setSupportUsername(e.target.value);
                         setGeneralSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                   </div>
 
@@ -2051,7 +2275,7 @@ export const AdminPanel: React.FC = () => {
                         setWelcomeTitle(e.target.value);
                         setGeneralSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl text-sm"
                     />
                   </div>
 
@@ -2071,7 +2295,7 @@ export const AdminPanel: React.FC = () => {
                         setWelcomeSubtitle(e.target.value);
                         setGeneralSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl text-sm"
                     />
                   </div>
 
@@ -2091,7 +2315,7 @@ export const AdminPanel: React.FC = () => {
                         setChannel1Url(e.target.value);
                         setGeneralSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                   </div>
 
@@ -2111,7 +2335,7 @@ export const AdminPanel: React.FC = () => {
                         setChannel2Url(e.target.value);
                         setGeneralSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                   </div>
 
@@ -2133,7 +2357,7 @@ export const AdminPanel: React.FC = () => {
                         setMinWithdrawAmount(e.target.value);
                         setGeneralSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                   </div>
                 </div>
@@ -2142,7 +2366,7 @@ export const AdminPanel: React.FC = () => {
                   <button
                     type="submit"
                     disabled={savingSection === 'general'}
-                    className="px-6 py-3 rounded-xl bg-[#00944A] hover:bg-[#00A854] disabled:opacity-50 font-bold text-sm text-white flex items-center gap-2 transition-all"
+                    className="admin-btn-primary px-6 py-3 rounded-xl disabled:opacity-50 font-bold text-sm flex items-center gap-2"
                   >
                     {savingSection === 'general' ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -2160,14 +2384,14 @@ export const AdminPanel: React.FC = () => {
             </section>
 
             {/* D. WITHDRAW SETTINGS (also accessible via Withdraw Settings tab) */}
-            <section className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-5 sm:p-6">
+            <section className="admin-card rounded-2xl p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                  <div className="w-10 h-10 rounded-xl bg-orange-500/15 border border-orange-500/35 flex items-center justify-center text-orange-400">
                     <ShieldCheck className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="font-display text-lg font-bold text-white">
+                    <h2 className="admin-heading text-lg font-bold text-white">
                       Withdraw Settings
                     </h2>
                     <p className="text-xs text-zinc-400">
@@ -2203,7 +2427,7 @@ export const AdminPanel: React.FC = () => {
                         setWithdrawRequiredAds(e.target.value);
                         setWithdrawSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                     <p className="mt-1 text-[11px] text-zinc-500">
                       Default: 10. Set 0 to unlock withdraw without watching ads.
@@ -2228,7 +2452,7 @@ export const AdminPanel: React.FC = () => {
                         setMinWithdrawAmount(e.target.value);
                         setWithdrawSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                     <p className="mt-1 text-[11px] text-zinc-500">
                       Default: 1.00 USDT. Users cannot withdraw below this amount.
@@ -2253,7 +2477,7 @@ export const AdminPanel: React.FC = () => {
                         setWithdrawSavedMsg(null);
                       }}
                       placeholder="100 (0 = Unlimited)"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                     <p className="mt-1 text-[11px] text-zinc-500">
                       Default: 100 USDT. Leave blank or 0 for unlimited.
@@ -2279,7 +2503,7 @@ export const AdminPanel: React.FC = () => {
                         setWithdrawFeePercent(e.target.value);
                         setWithdrawSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                     <p className="mt-1 text-[11px] text-zinc-500">
                       Default: 0%. Deducted from payout when user submits a request.
@@ -2291,7 +2515,7 @@ export const AdminPanel: React.FC = () => {
                   <button
                     type="submit"
                     disabled={savingSection === 'withdraw'}
-                    className="px-6 py-3 rounded-xl bg-[#00944A] hover:bg-[#00A854] disabled:opacity-50 font-bold text-sm text-white flex items-center gap-2 transition-all"
+                    className="admin-btn-primary px-6 py-3 rounded-xl disabled:opacity-50 font-bold text-sm flex items-center gap-2"
                   >
                     {savingSection === 'withdraw' ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -2312,14 +2536,14 @@ export const AdminPanel: React.FC = () => {
 
         {/* 2B. DEDICATED WITHDRAW SETTINGS PAGE */}
         {activeTab === 'withdraw_settings' && (
-          <section className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-5 sm:p-6">
+          <section className="admin-card rounded-2xl p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                <div className="w-10 h-10 rounded-xl bg-orange-500/15 border border-orange-500/35 flex items-center justify-center text-orange-400">
                   <ShieldCheck className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="font-display text-lg font-bold text-white">
+                  <h2 className="admin-heading text-lg font-bold text-white">
                     Withdraw Settings
                   </h2>
                   <p className="text-xs text-zinc-400">
@@ -2355,7 +2579,7 @@ export const AdminPanel: React.FC = () => {
                       setWithdrawRequiredAds(e.target.value);
                       setWithdrawSavedMsg(null);
                     }}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                    className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                   />
                   <p className="mt-1 text-[11px] text-zinc-500">
                     Default: 10. Users watching fewer ads today see LOCKED on the Bot Withdraw page.
@@ -2380,7 +2604,7 @@ export const AdminPanel: React.FC = () => {
                       setMinWithdrawAmount(e.target.value);
                       setWithdrawSavedMsg(null);
                     }}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                    className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                   />
                   <p className="mt-1 text-[11px] text-zinc-500">
                     Default: 1.00 USDT. Lower amounts are blocked with &quot;Minimum Withdraw is $X USDT&quot;.
@@ -2405,7 +2629,7 @@ export const AdminPanel: React.FC = () => {
                       setWithdrawSavedMsg(null);
                     }}
                     placeholder="100 (0 = Unlimited)"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                    className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                   />
                   <p className="mt-1 text-[11px] text-zinc-500">
                     Default: 100 USDT. Higher amounts are blocked with &quot;Maximum Withdraw is $X USDT&quot;. Set 0 or blank for unlimited.
@@ -2431,7 +2655,7 @@ export const AdminPanel: React.FC = () => {
                       setWithdrawFeePercent(e.target.value);
                       setWithdrawSavedMsg(null);
                     }}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                    className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                   />
                   <p className="mt-1 text-[11px] text-zinc-500">
                     Default: 0%. Automatically applied to withdrawal payouts.
@@ -2443,7 +2667,7 @@ export const AdminPanel: React.FC = () => {
                 <button
                   type="submit"
                   disabled={savingSection === 'withdraw'}
-                  className="px-6 py-3 rounded-xl bg-[#00944A] hover:bg-[#00A854] disabled:opacity-50 font-bold text-sm text-white flex items-center gap-2 transition-all"
+                  className="admin-btn-primary px-6 py-3 rounded-xl disabled:opacity-50 font-bold text-sm flex items-center gap-2"
                 >
                   {savingSection === 'withdraw' ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -2464,16 +2688,16 @@ export const AdminPanel: React.FC = () => {
         {/* 3. TASK MANAGEMENT TAB */}
         {activeTab === 'tasks' && (
           <section className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
-            <div className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-5 space-y-4">
+            <div className="admin-card rounded-2xl p-5 space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-base font-bold text-white">
+                <h2 className="admin-heading text-lg font-bold text-white">
                   {editingTaskId ? 'Edit Task' : 'Add New Task'}
                 </h2>
                 {editingTaskId && (
                   <button
                     type="button"
                     onClick={resetTaskForm}
-                    className="text-xs font-semibold text-zinc-400 hover:text-white flex items-center gap-1"
+                    className="text-xs font-semibold text-orange-300 hover:text-white flex items-center gap-1"
                   >
                     <X className="w-3.5 h-3.5" />
                     Cancel
@@ -2499,7 +2723,7 @@ export const AdminPanel: React.FC = () => {
                       setTaskSavedMsg(null);
                     }}
                     placeholder="e.g., Join Official Channel"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none text-sm text-white"
+                    className="admin-input w-full px-3.5 py-2.5 rounded-xl text-sm"
                   />
                 </div>
 
@@ -2518,7 +2742,7 @@ export const AdminPanel: React.FC = () => {
                         setTaskType(e.target.value as TaskType);
                         setTaskSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl text-sm"
                     >
                       {TASK_TYPES.map((tType) => (
                         <option key={tType} value={tType}>
@@ -2545,7 +2769,7 @@ export const AdminPanel: React.FC = () => {
                         setTaskReward(e.target.value);
                         setTaskSavedMsg(null);
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-sm text-white"
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                   </div>
                 </div>
@@ -2567,11 +2791,11 @@ export const AdminPanel: React.FC = () => {
                       setTaskSavedMsg(null);
                     }}
                     placeholder="https://t.me/..."
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-xs text-white"
+                    className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
                   />
                 </div>
 
-                <label className="flex items-center justify-between rounded-xl bg-[#070B09] border border-zinc-800 px-3.5 py-2.5 cursor-pointer">
+                <label className="admin-subpanel flex items-center justify-between rounded-xl px-3.5 py-2.5 cursor-pointer">
                   <span className="text-xs font-semibold text-zinc-300">Task Status (On/Off)</span>
                   <input
                     type="checkbox"
@@ -2580,14 +2804,14 @@ export const AdminPanel: React.FC = () => {
                       setTaskActive(e.target.checked);
                       setTaskSavedMsg(null);
                     }}
-                    className="h-4 w-4 accent-[#00944A]"
+                    className="h-4 w-4 accent-orange-500"
                   />
                 </label>
 
                 <button
                   type="submit"
                   disabled={savingTask}
-                  className="w-full py-3 rounded-xl bg-[#00944A] hover:bg-[#00A854] disabled:opacity-50 font-bold text-sm text-white flex items-center justify-center gap-2"
+                  className="admin-btn-primary w-full py-3 rounded-xl disabled:opacity-50 font-bold text-sm flex items-center justify-center gap-2"
                 >
                   {savingTask ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -2608,7 +2832,7 @@ export const AdminPanel: React.FC = () => {
 
             <div className="lg:col-span-2 space-y-3">
               <div className="flex items-center justify-between px-1">
-                <h2 className="font-display text-base font-bold text-white">
+                <h2 className="admin-heading text-lg font-bold text-white">
                   All Tasks ({tasks.length})
                 </h2>
                 <span className="text-xs text-zinc-400">
@@ -2617,7 +2841,7 @@ export const AdminPanel: React.FC = () => {
               </div>
 
               {tasks.length === 0 ? (
-                <div className="rounded-2xl border border-zinc-800 bg-[#0E1512] p-8 text-center text-sm text-zinc-500">
+                <div className="admin-card rounded-2xl p-8 text-center text-sm text-zinc-500">
                   No tasks configured yet. Add one using the form.
                 </div>
               ) : (
@@ -2628,14 +2852,14 @@ export const AdminPanel: React.FC = () => {
                     return (
                       <div
                         key={task.id}
-                        className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        className="admin-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                       >
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <p className="font-display text-sm font-bold text-white truncate">
+                            <p className="admin-heading text-base font-bold text-white truncate">
                               {task.title}
                             </p>
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 text-[10px] font-bold">
+                            <span className="px-2 py-0.5 rounded-md bg-orange-500/15 border border-orange-500/30 text-orange-300 text-[10px] font-bold">
                               {displayType}
                             </span>
                             <span
@@ -2648,7 +2872,7 @@ export const AdminPanel: React.FC = () => {
                               {isOn ? 'ON' : 'OFF'}
                             </span>
                           </div>
-                          <p className="font-mono text-xs font-bold text-emerald-400">
+                          <p className="font-mono text-xs font-bold text-orange-300">
                             +{task.rewardUsdt.toFixed(2)} USDT
                           </p>
                           {task.url && (
@@ -2662,9 +2886,9 @@ export const AdminPanel: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void handleToggleTask(task)}
-                            className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${
+                            className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all ${
                               isOn
-                                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
+                                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
                                 : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white'
                             }`}
                           >
@@ -2674,7 +2898,7 @@ export const AdminPanel: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleEditTaskClick(task)}
-                            className="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-xs font-bold text-zinc-200 flex items-center gap-1.5"
+                            className="admin-btn-ghost px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                             <span>Edit</span>
@@ -2682,7 +2906,7 @@ export const AdminPanel: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void handleDeleteTask(task.id)}
-                            className="px-3 py-2 rounded-xl bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 text-xs font-bold text-red-300 flex items-center gap-1.5"
+                            className="admin-btn-danger px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>Delete</span>
@@ -2700,25 +2924,25 @@ export const AdminPanel: React.FC = () => {
         {/* 4. USER MANAGEMENT TAB */}
         {activeTab === 'users' && (
           <section className="space-y-4">
-            <div className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="admin-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="relative flex-1">
-                <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-orange-400/75 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={userSearchQuery}
                   onChange={(e) => setUserSearchQuery(e.target.value)}
                   placeholder="Search by Name, @username, or Telegram ID..."
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none text-sm text-white"
+                  className="admin-input w-full pl-10 pr-4 py-2.5 rounded-xl text-sm"
                 />
               </div>
               <div className="text-xs font-semibold text-zinc-400">
-                Real Telegram Users: <span className="text-white font-bold">{filteredUsers.length}</span> of{' '}
+                Real Telegram Users: <span className="text-orange-300 font-bold">{filteredUsers.length}</span> of{' '}
                 {users.length}
               </div>
             </div>
 
             {filteredUsers.length === 0 ? (
-              <div className="rounded-2xl border border-zinc-800 bg-[#0E1512] p-10 text-center text-sm text-zinc-400">
+              <div className="admin-card rounded-2xl p-10 text-center text-sm text-zinc-400">
                 {users.length === 0
                   ? 'No real Telegram users yet. Users appear here automatically once they press /start in the bot.'
                   : 'No real users match your search query.'}
@@ -2741,10 +2965,10 @@ export const AdminPanel: React.FC = () => {
                         setSelectedUserIdForDetails(user.userId);
                         setUserDetailsTab('all');
                       }}
-                      className={`rounded-2xl border p-4 space-y-3.5 cursor-pointer transition-colors ${
+                      className={`admin-card rounded-2xl p-4 space-y-3.5 cursor-pointer ${
                         user.isBlocked
-                          ? 'border-red-500/40 bg-red-950/10 hover:border-red-400/60'
-                          : 'border-zinc-800/90 bg-[#0E1512] hover:border-emerald-500/40'
+                          ? '!border-red-500/45 !shadow-[0_0_20px_rgba(239,68,68,0.14)]'
+                          : ''
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -2756,24 +2980,24 @@ export const AdminPanel: React.FC = () => {
                               onError={() =>
                                 setBrokenAvatars((prev) => ({ ...prev, [user.userId]: true }))
                               }
-                              className="w-12 h-12 rounded-full object-cover border border-emerald-500/30 bg-[#070B09] shrink-0"
+                              className="w-12 h-12 rounded-full object-cover border border-orange-500/45 bg-[#06080C] shadow-[0_0_14px_rgba(249,115,22,0.25)] shrink-0"
                             />
                           ) : (
-                            <div className="w-12 h-12 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-display text-sm font-extrabold flex items-center justify-center shrink-0">
+                            <div className="w-12 h-12 rounded-full bg-orange-500/15 border border-orange-500/40 text-orange-300 admin-heading text-sm font-extrabold flex items-center justify-center shrink-0">
                               {getInitials(displayName)}
                             </div>
                           )}
 
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <p className="font-display text-base font-bold text-white truncate">
+                              <p className="admin-heading text-base font-bold text-white truncate">
                                 {displayName}
                               </p>
                               <span
-                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
                                   user.isBlocked
-                                    ? 'bg-red-500/20 text-red-300'
-                                    : 'bg-emerald-500/15 text-emerald-300'
+                                    ? 'bg-red-500/20 border-red-500/40 text-red-300'
+                                    : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
                                 }`}
                               >
                                 {user.isBlocked ? 'Blocked' : 'Active'}
@@ -2781,7 +3005,7 @@ export const AdminPanel: React.FC = () => {
                             </div>
                             <p className="text-xs font-semibold text-zinc-300 truncate mt-0.5">
                               {cleanUsername ? (
-                                <span className="text-emerald-300">{cleanUsername}</span>
+                                <span className="text-orange-300">{cleanUsername}</span>
                               ) : (
                                 <span className="text-zinc-500">No Username</span>
                               )}
@@ -2801,7 +3025,7 @@ export const AdminPanel: React.FC = () => {
                               setSelectedUserIdForDetails(user.userId);
                               setUserDetailsTab('all');
                             }}
-                            className="px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-zinc-500 text-xs font-bold text-zinc-200 flex items-center gap-1"
+                            className="admin-btn-ghost px-2.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>Details</span>
@@ -2810,10 +3034,8 @@ export const AdminPanel: React.FC = () => {
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleToggleBlockUser(user)}
-                            className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1 ${
-                              user.isBlocked
-                                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25'
-                                : 'bg-red-500/10 border-red-500/30 text-red-300 hover:bg-red-500/20'
+                            className={`px-2.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1 ${
+                              user.isBlocked ? 'admin-btn-success' : 'admin-btn-danger'
                             }`}
                           >
                             {user.isBlocked ? (
@@ -2832,38 +3054,38 @@ export const AdminPanel: React.FC = () => {
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 text-[11px] text-zinc-400">
-                        <div className="flex items-center gap-1.5 rounded-lg bg-[#070B09] border border-zinc-800/70 px-2.5 py-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                        <div className="admin-subpanel flex items-center gap-1.5 rounded-lg px-2.5 py-1.5">
+                          <Calendar className="w-3.5 h-3.5 text-orange-400/70 shrink-0" />
                           <span className="truncate">Joined: {formatDateTime(user.joinedAt)}</span>
                         </div>
-                        <div className="flex items-center gap-1.5 rounded-lg bg-[#070B09] border border-zinc-800/70 px-2.5 py-1.5">
-                          <Clock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                        <div className="admin-subpanel flex items-center gap-1.5 rounded-lg px-2.5 py-1.5">
+                          <Clock className="w-3.5 h-3.5 text-orange-400/70 shrink-0" />
                           <span className="truncate">Active: {formatDateTime(user.lastActiveAt)}</span>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#070B09] border border-zinc-800/80 p-3 text-xs">
+                      <div className="admin-subpanel grid grid-cols-3 gap-2 rounded-xl p-3 text-xs">
                         <div>
                           <p className="text-[10px] text-zinc-500">Balance</p>
-                          <p className="font-mono font-bold text-emerald-400 tabular-nums">
+                          <p className="font-mono font-bold text-orange-300 tabular-nums admin-glow-balance">
                             {user.totalBalance.toFixed(2)} USDT
                           </p>
                         </div>
                         <div>
                           <p className="text-[10px] text-zinc-500">Total Income</p>
-                          <p className="font-mono font-bold text-white tabular-nums">
+                          <p className="font-mono font-bold text-emerald-300 tabular-nums admin-glow-emerald">
                             {user.totalIncome.toFixed(2)} USDT
                           </p>
                         </div>
                         <div>
                           <p className="text-[10px] text-zinc-500">Total Withdrawn</p>
-                          <p className="font-mono font-bold text-zinc-300 tabular-nums">
+                          <p className="font-mono font-bold text-zinc-200 tabular-nums">
                             {user.totalWithdraw.toFixed(2)} USDT
                           </p>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#070B09] border border-zinc-800/80 px-3 py-2 text-xs">
+                      <div className="admin-subpanel grid grid-cols-2 gap-2 rounded-xl px-3 py-2 text-xs">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] text-zinc-400">Ads Watched</span>
                           <span className="font-mono font-bold text-white tabular-nums">
@@ -2872,7 +3094,7 @@ export const AdminPanel: React.FC = () => {
                         </div>
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] text-zinc-400">Tasks Done</span>
-                          <span className="font-mono font-bold text-emerald-300 tabular-nums">
+                          <span className="font-mono font-bold text-orange-300 tabular-nums">
                             {tasksCount}
                           </span>
                         </div>
@@ -2883,7 +3105,7 @@ export const AdminPanel: React.FC = () => {
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="relative flex-1">
-                          <Coins className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <Coins className="w-3.5 h-3.5 text-orange-400/70 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
                             type="number"
                             step="0.01"
@@ -2896,14 +3118,14 @@ export const AdminPanel: React.FC = () => {
                               }))
                             }
                             aria-label={`Balance adjustment amount for ${user.userId}`}
-                            className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#070B09] border border-zinc-800 focus:border-emerald-500 outline-none font-mono text-xs font-bold text-white"
+                            className="admin-input w-full pl-8 pr-3 py-2 rounded-xl font-mono text-xs font-bold"
                           />
                         </div>
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleAdjustBalance(user.userId, 'add')}
-                          className="px-3.5 py-2 rounded-xl bg-[#00944A] hover:bg-[#00A854] text-xs font-bold text-white whitespace-nowrap"
+                          className="admin-btn-success px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap"
                         >
                           + Add Balance
                         </button>
@@ -2911,7 +3133,7 @@ export const AdminPanel: React.FC = () => {
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleAdjustBalance(user.userId, 'cut')}
-                          className="px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/30 hover:bg-amber-500/25 text-xs font-bold text-amber-300 whitespace-nowrap"
+                          className="admin-btn-danger px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap"
                         >
                           - Cut Balance
                         </button>
@@ -2929,29 +3151,29 @@ export const AdminPanel: React.FC = () => {
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <h2 className="font-display text-base font-bold text-white">
+                <h2 className="admin-heading text-lg font-bold text-white">
                   Withdrawal Requests ({filteredWithdrawals.length})
                 </h2>
                 <button
                   type="button"
                   onClick={() => setActiveTab('withdraw_settings')}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 text-xs font-bold text-emerald-300 flex items-center gap-1.5"
+                  className="admin-btn-ghost px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5"
                 >
                   <Settings className="w-3.5 h-3.5" />
                   <span>Withdraw Settings</span>
                 </button>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 {(['all', 'Pending', 'Completed', 'Rejected'] as const).map((statusKey) => (
                   <button
                     key={statusKey}
                     type="button"
                     onClick={() => setWdFilter(statusKey)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold capitalize ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold capitalize transition-all ${
                       wdFilter === statusKey
-                        ? 'bg-[#00944A] text-white'
-                        : 'bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white'
+                        ? 'admin-btn-primary'
+                        : 'admin-btn-ghost'
                     }`}
                   >
                     {statusKey}
@@ -2961,7 +3183,7 @@ export const AdminPanel: React.FC = () => {
             </div>
 
             {filteredWithdrawals.length === 0 ? (
-              <div className="rounded-2xl border border-zinc-800 bg-[#0E1512] p-10 text-center text-sm text-zinc-500">
+              <div className="admin-card rounded-2xl p-10 text-center text-sm text-zinc-500">
                 No withdrawal requests found for this filter.
               </div>
             ) : (
@@ -2971,11 +3193,11 @@ export const AdminPanel: React.FC = () => {
                   return (
                     <div
                       key={wd.id}
-                      className="rounded-2xl border border-zinc-800/90 bg-[#0E1512] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                      className="admin-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-base font-extrabold text-emerald-400 tabular-nums">
+                          <span className="font-mono text-base font-extrabold text-orange-300 tabular-nums admin-glow-balance">
                             {wd.amountUsdt.toFixed(2)} USDT
                           </span>
                           {wd.feePercent && wd.feePercent > 0 && wd.netAmountUsdt !== undefined && (
@@ -2984,12 +3206,12 @@ export const AdminPanel: React.FC = () => {
                             </span>
                           )}
                           <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
                               wd.status === 'Pending'
-                                ? 'bg-amber-500/20 text-amber-300'
+                                ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
                                 : wd.status === 'Completed'
-                                  ? 'bg-emerald-500/20 text-emerald-300'
-                                  : 'bg-red-500/20 text-red-300'
+                                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                                  : 'bg-red-500/20 border-red-500/40 text-red-300'
                             }`}
                           >
                             {wd.status}
@@ -3010,7 +3232,7 @@ export const AdminPanel: React.FC = () => {
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleDecideWithdrawal(wd, 'approve')}
-                            className="px-4 py-2.5 rounded-xl bg-[#00944A] hover:bg-[#00A854] disabled:opacity-50 text-xs font-bold text-white flex items-center gap-1.5"
+                            className="admin-btn-success px-4 py-2.5 rounded-xl disabled:opacity-50 text-xs font-bold flex items-center gap-1.5"
                           >
                             <CheckCircle2 className="w-4 h-4" />
                             <span>Approve</span>
@@ -3019,7 +3241,7 @@ export const AdminPanel: React.FC = () => {
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleDecideWithdrawal(wd, 'reject')}
-                            className="px-4 py-2.5 rounded-xl bg-red-500/15 border border-red-500/35 hover:bg-red-500/25 disabled:opacity-50 text-xs font-bold text-red-300 flex items-center gap-1.5"
+                            className="admin-btn-danger px-4 py-2.5 rounded-xl disabled:opacity-50 text-xs font-bold flex items-center gap-1.5"
                           >
                             <XCircle className="w-4 h-4" />
                             <span>Reject</span>
@@ -3037,18 +3259,19 @@ export const AdminPanel: React.FC = () => {
             )}
           </section>
         )}
-      </main>
+        </main>
+      </div>
 
       {selectedUserForDetails && selectedUserDetailsSummary && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Telegram User Details"
           onClick={() => setSelectedUserIdForDetails(null)}
         >
           <div
-            className="w-full max-w-2xl rounded-2xl border border-zinc-800 bg-[#0E1512] p-5 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl"
+            className="admin-card w-full max-w-2xl rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header: Avatar, User Name, Telegram ID, Status */}
@@ -3065,23 +3288,23 @@ export const AdminPanel: React.FC = () => {
                         [selectedUserForDetails.userId]: true,
                       }))
                     }
-                    className="w-14 h-14 rounded-full object-cover border border-emerald-500/35 bg-[#070B09] shrink-0"
+                    className="w-14 h-14 rounded-full object-cover border border-orange-500/45 bg-[#06080C] shrink-0"
                   />
                 ) : (
-                  <div className="w-14 h-14 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-display text-base font-extrabold flex items-center justify-center shrink-0">
+                  <div className="w-14 h-14 rounded-full bg-orange-500/15 border border-orange-500/40 text-orange-300 admin-heading text-base font-extrabold flex items-center justify-center shrink-0">
                     {getInitials(getRealDisplayName(selectedUserForDetails))}
                   </div>
                 )}
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-display text-lg font-extrabold text-white truncate">
+                    <h3 className="admin-heading text-lg font-extrabold text-white truncate">
                       {getRealDisplayName(selectedUserForDetails)}
                     </h3>
                     <span
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
                         selectedUserForDetails.isBlocked
-                          ? 'bg-red-500/20 text-red-300'
-                          : 'bg-emerald-500/15 text-emerald-300'
+                          ? 'bg-red-500/20 border-red-500/40 text-red-300'
+                          : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
                       }`}
                     >
                       {selectedUserForDetails.isBlocked ? 'Blocked' : 'Active'}
@@ -3099,7 +3322,7 @@ export const AdminPanel: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSelectedUserIdForDetails(null)}
-                className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white"
+                className="admin-btn-ghost p-2 rounded-xl"
                 aria-label="Close details"
               >
                 <X className="w-4 h-4" />
@@ -3108,25 +3331,25 @@ export const AdminPanel: React.FC = () => {
 
             {/* 1. User Identity, Balance & Joined Date */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3">
+              <div className="admin-subpanel rounded-xl p-3">
                 <p className="text-[10px] text-zinc-500">User Name</p>
                 <p className="font-semibold text-white mt-0.5 truncate">
                   {getRealDisplayName(selectedUserForDetails)}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3">
+              <div className="admin-subpanel rounded-xl p-3">
                 <p className="text-[10px] text-zinc-500">Telegram ID</p>
-                <p className="font-mono font-semibold text-emerald-300 mt-0.5 truncate">
+                <p className="font-mono font-semibold text-orange-300 mt-0.5 truncate">
                   {selectedUserForDetails.userId}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3">
+              <div className="admin-subpanel rounded-xl p-3">
                 <p className="text-[10px] text-zinc-500">Current Balance</p>
-                <p className="font-mono font-bold text-emerald-400 mt-0.5">
+                <p className="font-mono font-bold text-orange-300 admin-glow-balance mt-0.5">
                   {selectedUserForDetails.totalBalance.toFixed(4)} USDT
                 </p>
               </div>
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3">
+              <div className="admin-subpanel rounded-xl p-3">
                 <p className="text-[10px] text-zinc-500">Joined Date</p>
                 <p className="font-semibold text-zinc-200 mt-0.5">
                   {formatDateTime(selectedUserForDetails.joinedAt)}
@@ -3135,9 +3358,9 @@ export const AdminPanel: React.FC = () => {
             </div>
 
             {/* 6. Earnings Breakdown + 5. Total Ads Watched + KPI Totals */}
-            <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3.5 space-y-2.5">
+            <div className="admin-subpanel rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-orange-400">
                   Earnings Breakdown &amp; Activity Totals
                 </p>
                 <span className="font-mono text-xs font-bold text-white">
@@ -3145,19 +3368,19 @@ export const AdminPanel: React.FC = () => {
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-2 text-xs">
-                <div className="rounded-lg bg-[#0E1512] border border-emerald-500/20 p-2.5">
+                <div className="rounded-lg bg-[#0D1017] border border-orange-500/25 p-2.5">
                   <p className="text-[10px] text-zinc-400">Tasks Earnings</p>
-                  <p className="font-mono font-bold text-emerald-400 mt-0.5 tabular-nums">
+                  <p className="font-mono font-bold text-orange-300 mt-0.5 tabular-nums">
                     {selectedUserDetailsSummary.tasksEarnings.toFixed(4)} USDT
                   </p>
                 </div>
-                <div className="rounded-lg bg-[#0E1512] border border-emerald-500/20 p-2.5">
+                <div className="rounded-lg bg-[#0D1017] border border-orange-500/25 p-2.5">
                   <p className="text-[10px] text-zinc-400">Referral Earnings</p>
                   <p className="font-mono font-bold text-emerald-300 mt-0.5 tabular-nums">
                     {selectedUserDetailsSummary.referralEarnings.toFixed(4)} USDT
                   </p>
                 </div>
-                <div className="rounded-lg bg-[#0E1512] border border-emerald-500/20 p-2.5">
+                <div className="rounded-lg bg-[#0D1017] border border-orange-500/25 p-2.5">
                   <p className="text-[10px] text-zinc-400">Ads Earnings</p>
                   <p className="font-mono font-bold text-white mt-0.5 tabular-nums">
                     {selectedUserDetailsSummary.adsEarnings.toFixed(4)} USDT
@@ -3166,25 +3389,25 @@ export const AdminPanel: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs pt-1">
-                <div className="rounded-lg bg-[#0E1512] border border-zinc-800/80 p-2.5">
+                <div className="rounded-lg bg-[#0D1017] border border-zinc-800/80 p-2.5">
                   <p className="text-[10px] text-zinc-500">Total Tasks Completed</p>
-                  <p className="font-mono font-bold text-emerald-300 mt-0.5">
+                  <p className="font-mono font-bold text-orange-300 mt-0.5">
                     {selectedUserDetailsSummary.totalTasksCompleted}
                   </p>
                 </div>
-                <div className="rounded-lg bg-[#0E1512] border border-zinc-800/80 p-2.5">
+                <div className="rounded-lg bg-[#0D1017] border border-zinc-800/80 p-2.5">
                   <p className="text-[10px] text-zinc-500">Total Referrals</p>
                   <p className="font-mono font-bold text-white mt-0.5">
                     {selectedUserDetailsSummary.totalReferralsCount}
                   </p>
                 </div>
-                <div className="rounded-lg bg-[#0E1512] border border-zinc-800/80 p-2.5">
+                <div className="rounded-lg bg-[#0D1017] border border-zinc-800/80 p-2.5">
                   <p className="text-[10px] text-zinc-500">Total Withdraws</p>
                   <p className="font-mono font-bold text-white mt-0.5">
                     {selectedUserDetailsSummary.totalWithdrawCount} ({selectedUserDetailsSummary.totalWithdrawAmount.toFixed(2)} USDT)
                   </p>
                 </div>
-                <div className="rounded-lg bg-[#0E1512] border border-zinc-800/80 p-2.5">
+                <div className="rounded-lg bg-[#0D1017] border border-zinc-800/80 p-2.5">
                   <p className="text-[10px] text-zinc-500">Total Ads Watched</p>
                   <p className="font-mono font-bold text-white mt-0.5">
                     {selectedUserForDetails.adsWatchedTotal}{' '}
@@ -3197,7 +3420,7 @@ export const AdminPanel: React.FC = () => {
             </div>
 
             {/* Profile Section Tabs */}
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-zinc-800 pb-2">
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-orange-500/20 pb-2">
               {(
                 [
                   { id: 'all', label: 'All Sections' },
@@ -3219,10 +3442,8 @@ export const AdminPanel: React.FC = () => {
                   key={tabItem.id}
                   type="button"
                   onClick={() => setUserDetailsTab(tabItem.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                    userDetailsTab === tabItem.id
-                      ? 'bg-[#00944A] text-white'
-                      : 'bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white'
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    userDetailsTab === tabItem.id ? 'admin-btn-primary' : 'admin-btn-ghost'
                   }`}
                 >
                   {tabItem.label}
@@ -3232,7 +3453,7 @@ export const AdminPanel: React.FC = () => {
 
             {/* Section: Account Meta (Visible in All Sections) */}
             {userDetailsTab === 'all' && (
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3 text-xs space-y-2">
+              <div className="admin-subpanel rounded-xl p-3 text-xs space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
                   <span>
                     Last Active:{' '}
@@ -3271,12 +3492,12 @@ export const AdminPanel: React.FC = () => {
 
             {/* 2. Tasks Completed Section */}
             {(userDetailsTab === 'all' || userDetailsTab === 'tasks') && (
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3 text-xs space-y-2">
+              <div className="admin-subpanel rounded-xl p-3 text-xs space-y-2">
                 <div className="flex items-center justify-between">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                     Total Tasks Completed: {selectedUserDetailsSummary.totalTasksCompleted}
                   </p>
-                  <span className="font-mono text-[11px] font-bold text-emerald-400">
+                  <span className="font-mono text-[11px] font-bold text-orange-300">
                     +{selectedUserDetailsSummary.tasksEarnings.toFixed(4)} USDT
                   </span>
                 </div>
@@ -3287,14 +3508,14 @@ export const AdminPanel: React.FC = () => {
                     {selectedUserDetailsSummary.completedTasksList.map((taskItem) => (
                       <div
                         key={taskItem.id}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-[#0E1512] border border-zinc-800/70 px-2.5 py-2"
+                        className="flex items-center justify-between gap-2 rounded-lg bg-[#0D1017] border border-zinc-800/70 px-2.5 py-2"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-semibold text-white truncate">
                               {taskItem.title}
                             </span>
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-bold">
+                            <span className="px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-300 text-[10px] font-bold">
                               {taskItem.taskType}
                             </span>
                             {taskItem.count > 1 && (
@@ -3321,7 +3542,7 @@ export const AdminPanel: React.FC = () => {
 
             {/* 3. Referrals Section */}
             {(userDetailsTab === 'all' || userDetailsTab === 'referrals') && (
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3 text-xs space-y-2">
+              <div className="admin-subpanel rounded-xl p-3 text-xs space-y-2">
                 <div className="flex items-center justify-between">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                     Total Referrals: {selectedUserDetailsSummary.totalReferralsCount}
@@ -3337,13 +3558,13 @@ export const AdminPanel: React.FC = () => {
                     {selectedUserDetailsSummary.referredUsersList.map((refUser) => (
                       <div
                         key={refUser.id}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-[#0E1512] border border-zinc-800/70 px-2.5 py-2"
+                        className="flex items-center justify-between gap-2 rounded-lg bg-[#0D1017] border border-zinc-800/70 px-2.5 py-2"
                       >
                         <div className="min-w-0">
                           <p className="font-semibold text-white truncate">
                             {refUser.name}{' '}
                             {refUser.username && (
-                              <span className="text-emerald-300 font-normal">
+                              <span className="text-orange-300 font-normal">
                                 (@{refUser.username.replace(/^@+/, '')})
                               </span>
                             )}
@@ -3376,7 +3597,7 @@ export const AdminPanel: React.FC = () => {
 
             {/* 4. Withdrawals Section */}
             {(userDetailsTab === 'all' || userDetailsTab === 'withdrawals') && (
-              <div className="rounded-xl bg-[#070B09] border border-zinc-800/80 p-3 text-xs space-y-2">
+              <div className="admin-subpanel rounded-xl p-3 text-xs space-y-2">
                 <div className="flex items-center justify-between">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                     Total Withdraws: {selectedUserDetailsSummary.totalWithdrawCount}
@@ -3392,7 +3613,7 @@ export const AdminPanel: React.FC = () => {
                     {selectedUserDetailsSummary.userWithdrawsList.map((w) => (
                       <div
                         key={w.id}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-[#0E1512] border border-zinc-800/70 px-2.5 py-2"
+                        className="flex items-center justify-between gap-2 rounded-lg bg-[#0D1017] border border-zinc-800/70 px-2.5 py-2"
                       >
                         <div className="min-w-0">
                           <p className="font-mono font-bold text-white truncate">

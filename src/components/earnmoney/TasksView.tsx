@@ -132,9 +132,6 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
           {visibleTasks.map((task) => {
-            const taskType = normalizeTaskType(task.taskType, task.badge);
-            const displayBadge =
-              task.createdBy === 'user' ? task.badge || 'Community' : taskType;
             const isDone = isTaskCompletedForUser(task, state, nowMs);
             const remainingMs = isDone
               ? getTaskRemainingCooldownMs(task, state, nowMs)
@@ -154,14 +151,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     <ShieldCheck className="h-5 w-5" />
                   </div>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h3 className="truncate font-display text-sm font-extrabold text-[#111827]">
-                        {task.title}
-                      </h3>
-                      <span className="shrink-0 rounded-md bg-[#00944A]/10 px-2 py-0.5 text-[10px] font-extrabold text-[#00944A]">
-                        {displayBadge}
-                      </span>
-                    </div>
+                    <h3 className="truncate font-display text-sm font-extrabold text-[#111827]">
+                      {task.title}
+                    </h3>
                     <p className="mt-0.5 font-mono text-xs font-bold text-[#00944A] tabular-nums">
                       +{task.rewardUsdt.toFixed(2)} USDT
                     </p>
