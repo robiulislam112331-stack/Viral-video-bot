@@ -118,45 +118,77 @@ export function getMonetagDirectUrl(monetagLink?: string): string | null {
   return parsed.mode === 'url' && parsed.directUrl ? parsed.directUrl : null;
 }
 
-export function openDirectLinkUrl(url: string): boolean {
+export interface DirectLinkOpenResult {
+  opened: boolean;
+  method: 'Telegram.WebApp.openLink' | 'window.open' | 'none';
+  reason: string;
+}
+
+export function openDirectLinkUrlDetailed(url: string): DirectLinkOpenResult {
   const clean = (url || '').trim();
-  if (!clean) return false;
+  if (!clean) {
+    return { opened: false, method: 'none', reason: 'no direct link URL configured' };
+  }
   try {
     const parsed = new URL(clean);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return false;
+      return {
+        opened: false,
+        method: 'none',
+        reason: `invalid URL protocol (${parsed.protocol})`,
+      };
     }
   } catch (err) {
     console.error('[Monetag] Invalid direct link URL:', err);
-    return false;
+    return { opened: false, method: 'none', reason: 'invalid URL format' };
   }
 
   const win = window as unknown as TelegramWebAppWindow;
   const tg = win.Telegram?.WebApp;
+  let tgOpenErr: string | null = null;
+
   if (tg && typeof tg.openLink === 'function') {
     try {
       tg.openLink(clean);
-      return true;
+      return { opened: true, method: 'Telegram.WebApp.openLink', reason: 'ok' };
     } catch (err) {
       console.error('[Monetag] Telegram WebApp openLink failed:', err);
-      // fall through to anchor click
+      tgOpenErr = err instanceof Error ? err.message : String(err || 'openLink threw');
     }
   }
 
   try {
-    const anchor = document.createElement('a');
-    anchor.href = clean;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    anchor.style.display = 'none';
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    return true;
+    const popup = window.open(clean, '_blank');
+    if (popup) {
+      try {
+        popup.opener = null;
+      } catch {
+        // ignore cross-origin opener restriction
+      }
+      return { opened: true, method: 'window.open', reason: 'ok' };
+    }
+    return {
+      opened: false,
+      method: 'window.open',
+      reason: tgOpenErr
+        ? `Telegram.WebApp.openLink failed (${tgOpenErr}); window.open blocked (returned null)`
+        : 'window.open blocked (returned null)',
+    };
   } catch (err) {
-    console.error('[Monetag] Failed to open direct link:', err);
-    return false;
+    console.error('[Monetag] Failed to open direct link via window.open:', err);
+    const winErr = err instanceof Error ? err.message : String(err || 'window.open threw');
+    return {
+      opened: false,
+      method: 'window.open',
+      reason: tgOpenErr
+        ? `Telegram.WebApp.openLink failed (${tgOpenErr}); window.open error: ${winErr}`
+        : `window.open error: ${winErr}`,
+    };
   }
+}
+
+export function openDirectLinkUrl(url: string): boolean {
+  return openDirectLinkUrlDetailed(url).opened;
 }
 
 function ensureMonetagSdkLoaded(parsed: ParsedMonetagConfig): Promise<void> {

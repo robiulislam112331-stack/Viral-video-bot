@@ -23,13 +23,37 @@ interface AdWindow extends Window {
   [key: string]: unknown;
 }
 
+export interface AdVerificationDebug {
+  zoneId: string;
+  sdkFunc: string;
+  sdkExists: boolean;
+  sdkTypeof: string;
+  sdkError: string;
+}
+
 export interface AdLoadCallbacks {
   onAdLoaded: (provider: string) => void;
   onAdImpression: (provider: string) => void;
-  onAdFailedToLoad: (message: string) => void;
+  onAdFailedToLoad: (message: string, debug?: AdVerificationDebug) => void;
   onAdRetry?: (attempt: number, maxRetries: number, message: string) => void;
   onAdCompleted?: (provider: string) => void;
-  onAdRejectedAfterImpression?: (message: string) => void;
+  onAdRejectedAfterImpression?: (message: string, debug?: AdVerificationDebug) => void;
+}
+
+function formatAdError(err: unknown): string {
+  if (err instanceof Error) return err.message || err.name || 'Error';
+  if (typeof err === 'string') return err || 'Empty error';
+  if (err && typeof err === 'object') {
+    const rec = err as Record<string, unknown>;
+    if (typeof rec.message === 'string' && rec.message) return rec.message;
+    if (typeof rec.error === 'string' && rec.error) return rec.error;
+    try {
+      return JSON.stringify(err);
+    } catch {
+      return String(err);
+    }
+  }
+  return err === undefined || err === null ? 'Rejected (no fill / empty reason)' : String(err);
 }
 
 function getSdkFunction(win: AdWindow, sdkFunc?: string): (() => Promise<unknown> | unknown) | undefined {
@@ -234,6 +258,7 @@ interface SingleAttemptResult {
   impression: boolean;
   provider: string;
   error?: string;
+  debug?: AdVerificationDebug;
 }
 
 async function runSingleVerifiedAdAttempt(options: {
@@ -297,15 +322,28 @@ async function runSingleVerifiedAdAttempt(options: {
 
   const win = window as unknown as AdWindow;
   const sdkFnName = parsed.sdkFunc || (parsed.zoneId ? `show_${parsed.zoneId}` : '');
+  const zoneIdLabel = parsed.zoneId || 'none';
+  const sdkTypeof = sdkFnName ? typeof win[sdkFnName] : 'undefined';
   const callable = getSdkFunction(win, sdkFnName);
+  const sdkExists = typeof callable === 'function';
 
-  if (!scriptLoaded || !sdkFnName || typeof callable !== 'function') {
-    console.error(`[Monetag] SDK function ${sdkFnName || '(unknown)'} is not loaded.`);
+  if (!scriptLoaded || !sdkFnName || !sdkExists) {
+    const reason = !scriptLoaded
+      ? 'SDK script failed to load or timed out'
+      : `window.${sdkFnName || 'sdk'} is ${sdkTypeof}`;
+    console.error(`[Monetag] SDK function ${sdkFnName || '(unknown)'} is not loaded: ${reason}`);
     return {
       loaded: false,
       impression: false,
       provider: 'Monetag',
       error: NO_AD_AVAILABLE_MESSAGE,
+      debug: {
+        zoneId: zoneIdLabel,
+        sdkFunc: sdkFnName || 'none',
+        sdkExists: false,
+        sdkTypeof,
+        sdkError: reason,
+      },
     };
   }
 
@@ -313,17 +351,26 @@ async function runSingleVerifiedAdAttempt(options: {
     let sdkSettled = false;
     let sdkResolved = false;
     let sdkRejected = false;
+    let sdkRejectionMessage = '';
     let sdkPromise: Promise<unknown>;
 
     try {
       sdkPromise = Promise.resolve(callable());
     } catch (err) {
+      const syncErr = formatAdError(err);
       console.error(`[Monetag] ${sdkFnName}() threw synchronously:`, err);
       return {
         loaded: false,
         impression: false,
         provider: 'Monetag',
         error: NO_AD_AVAILABLE_MESSAGE,
+        debug: {
+          zoneId: zoneIdLabel,
+          sdkFunc: sdkFnName,
+          sdkExists: true,
+          sdkTypeof,
+          sdkError: syncErr,
+        },
       };
     }
 
@@ -333,6 +380,7 @@ async function runSingleVerifiedAdAttempt(options: {
         sdkResolved = true;
       })
       .catch((err) => {
+        sdkRejectionMessage = formatAdError(err);
         console.error(`[Monetag] ${sdkFnName}() rejected (no fill or error):`, err);
         sdkSettled = true;
         sdkRejected = true;
@@ -350,6 +398,13 @@ async function runSingleVerifiedAdAttempt(options: {
         impression: false,
         provider: 'Monetag',
         error: NO_AD_AVAILABLE_MESSAGE,
+        debug: {
+          zoneId: zoneIdLabel,
+          sdkFunc: sdkFnName,
+          sdkExists: true,
+          sdkTypeof,
+          sdkError: sdkRejectionMessage || 'Rejected (no fill)',
+        },
       };
     }
 
@@ -364,6 +419,13 @@ async function runSingleVerifiedAdAttempt(options: {
           impression: false,
           provider: 'Monetag',
           error: NO_AD_AVAILABLE_MESSAGE,
+          debug: {
+            zoneId: zoneIdLabel,
+            sdkFunc: sdkFnName,
+            sdkExists: true,
+            sdkTypeof,
+            sdkError: sdkRejectionMessage || 'Rejected (no fill)',
+          },
         };
       }
     }
@@ -381,21 +443,36 @@ async function runSingleVerifiedAdAttempt(options: {
           }
         })
         .catch((err) => {
+          const postErr = formatAdError(err);
           console.error(`[Monetag] ${sdkFnName}() rejected after impression:`, err);
           if (!isCancelled?.()) {
-            callbacks.onAdRejectedAfterImpression?.(NO_AD_AVAILABLE_MESSAGE);
+            callbacks.onAdRejectedAfterImpression?.(NO_AD_AVAILABLE_MESSAGE, {
+              zoneId: zoneIdLabel,
+              sdkFunc: sdkFnName,
+              sdkExists: true,
+              sdkTypeof,
+              sdkError: postErr,
+            });
           }
         });
     }
 
     return { loaded: true, impression: true, provider: 'Monetag' };
   } catch (err) {
+    const unexpectedErr = formatAdError(err);
     console.error('[Monetag] Unexpected error invoking Monetag SDK:', err);
     return {
       loaded: false,
       impression: false,
       provider: 'Monetag',
       error: NO_AD_AVAILABLE_MESSAGE,
+      debug: {
+        zoneId: zoneIdLabel,
+        sdkFunc: sdkFnName,
+        sdkExists,
+        sdkTypeof,
+        sdkError: unexpectedErr,
+      },
     };
   }
 }
@@ -410,7 +487,13 @@ export async function loadAndShowVerifiedAd(options: {
   maxRetries?: number;
   isCancelled?: () => boolean;
   callbacks: AdLoadCallbacks;
-}): Promise<{ loaded: boolean; impression: boolean; provider: string; error?: string }> {
+}): Promise<{
+  loaded: boolean;
+  impression: boolean;
+  provider: string;
+  error?: string;
+  debug?: AdVerificationDebug;
+}> {
   const {
     monetagLink,
     openDirectPopup = true,
@@ -447,6 +530,13 @@ export async function loadAndShowVerifiedAd(options: {
         impression: false,
         provider: 'Monetag',
         error: NO_AD_AVAILABLE_MESSAGE,
+        debug: {
+          zoneId: 'unknown',
+          sdkFunc: 'unknown',
+          sdkExists: false,
+          sdkTypeof: 'undefined',
+          sdkError: formatAdError(err),
+        },
       };
     }
 
@@ -467,11 +557,12 @@ export async function loadAndShowVerifiedAd(options: {
   }
 
   const finalError = lastResult.error || NO_AD_AVAILABLE_MESSAGE;
-  callbacks.onAdFailedToLoad(finalError);
+  callbacks.onAdFailedToLoad(finalError, lastResult.debug);
   return {
     loaded: lastResult.loaded,
     impression: false,
     provider: lastResult.provider,
     error: finalError,
+    debug: lastResult.debug,
   };
 }
