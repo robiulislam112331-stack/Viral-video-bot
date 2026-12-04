@@ -4,6 +4,7 @@ import {
   BookOpen,
   CheckCircle2,
   ClipboardList,
+  Clock,
   Headphones,
   Home,
   Loader2,
@@ -26,16 +27,18 @@ import type {
   ModalType,
 } from '../../types/earnMoney';
 import {
-  launchMonetagAdAttempt,
-  type MonetagAdAttempt,
+  AD_COOLDOWN_SECONDS,
+  getAdCooldownRemainingSeconds,
+  invokeMonetagRewardedAd,
+  isMonetagAdInFlight,
   NO_AD_AVAILABLE_MESSAGE,
+  startAdCooldown,
 } from '../../utils/adVerification';
 import { openExternalTelegramLink } from '../../utils/telegram';
 
 interface ModalsProps {
   activeModal: ModalType;
   activeSlotId?: number;
-  monetagAdAttempt?: MonetagAdAttempt | null;
   isTelegramUser?: boolean;
   state: EarnMoneyState;
   config: EarnMoneyConfig;
@@ -44,7 +47,7 @@ interface ModalsProps {
     mode?: 'view',
     slotId?: number,
     sessionProof?: { sessionId: string; adSessionToken: string }
-  ) => void;
+  ) => Promise<boolean> | void;
   onSelectAdSlot?: (slotId: number) => void;
   onAddTask: (task: Omit<BonusTaskItem, 'id' | 'completed'>) => void;
   onNavigateTab: (tab: EarnMoneyTab, scrollToHistory?: boolean) => void;
@@ -55,7 +58,6 @@ interface ModalsProps {
 export const Modals: React.FC<ModalsProps> = ({
   activeModal,
   activeSlotId,
-  monetagAdAttempt,
   isTelegramUser = false,
   state,
   config,
@@ -84,15 +86,19 @@ export const Modals: React.FC<ModalsProps> = ({
   const [adLoading, setAdLoading] = useState(false);
   const [adLoadError, setAdLoadError] = useState<string | null>(null);
   const [adCompleted, setAdCompleted] = useState(false);
-  const [adRetryNonce, setAdRetryNonce] = useState(0);
-  const [viewSession, setViewSession] = useState<{
-    sessionId: string;
-    adSessionToken: string;
-  } | null>(null);
+  const [cooldownRemaining, setCooldownRemaining] = useState<number>(() =>
+    getAdCooldownRemainingSeconds()
+  );
 
-  const autoClaimedRef = useRef(false);
-  const manualRetryAttemptRef = useRef<MonetagAdAttempt | null>(null);
+  const clickLockRef = useRef(false);
+  const activeRunIdRef = useRef(0);
   const pendingSessionRef = useRef<{ sessionId: string; adSessionToken: string } | null>(null);
+  const onClaimAdSlotRef = useRef(onClaimAdSlot);
+  onClaimAdSlotRef.current = onClaimAdSlot;
+  const userIdRef = useRef(state.userId);
+  userIdRef.current = state.userId;
+  const isTelegramUserRef = useRef(isTelegramUser);
+  isTelegramUserRef.current = isTelegramUser;
 
   const [supportMsg, setSupportMsg] = useState('');
   const [supportSent, setSupportSent] = useState(false);
@@ -110,7 +116,7 @@ export const Modals: React.FC<ModalsProps> = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            uid: state.userId,
+            uid: userIdRef.current,
             sessionId: session.sessionId,
             adSessionToken: session.adSessionToken,
           }),
@@ -119,85 +125,116 @@ export const Modals: React.FC<ModalsProps> = ({
         // ignore cancel transport errors
       }
     },
-    [state.userId]
+    []
   );
 
+  // Sync cooldown countdown ticker every second while cooldown is active
+  useEffect(() => {
+    if (activeModal !== 'ad_watch') return;
+    const syncRemaining = () => {
+      const secs = getAdCooldownRemainingSeconds();
+      setCooldownRemaining(secs);
+      return secs;
+    };
+    syncRemaining();
+
+    const intervalId = window.setInterval(() => {
+      syncRemaining();
+    }, 500);
+    return () => window.clearInterval(intervalId);
+  }, [activeModal, adLoadError]);
+
+  // Reset modal-local state when modal closes or target slot switches
   useEffect(() => {
     if (activeModal !== 'ad_watch') {
+      activeRunIdRef.current += 1;
+      clickLockRef.current = false;
       setAdLoading(false);
       setAdLoadError(null);
       setAdCompleted(false);
-      setViewSession(null);
-      pendingSessionRef.current = null;
-      autoClaimedRef.current = false;
+      if (pendingSessionRef.current) {
+        void cancelServerSession(pendingSessionRef.current);
+        pendingSessionRef.current = null;
+      }
       return;
     }
 
-    if (adsSlotEmpty) {
-      setAdLoading(false);
-      setAdLoadError(null);
-      setAdCompleted(false);
-      setViewSession(null);
-      pendingSessionRef.current = null;
-      return;
-    }
-
+    const remaining = getAdCooldownRemainingSeconds();
+    setCooldownRemaining(remaining);
     if (viewClaimedForSlot) {
       setAdLoading(false);
       setAdLoadError(null);
       setAdCompleted(true);
-      setViewSession(null);
-      pendingSessionRef.current = null;
+    } else if (!adLoading && !isMonetagAdInFlight()) {
+      setAdCompleted(false);
+      if (remaining > 0) {
+        setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
+      } else {
+        setAdLoadError(null);
+      }
+    }
+  }, [activeModal, currentSlotId, viewClaimedForSlot, adLoading, cancelServerSession]);
+
+  const handleWatchAdClick = useCallback(() => {
+    if (
+      clickLockRef.current ||
+      adLoading ||
+      isMonetagAdInFlight() ||
+      adsSlotEmpty ||
+      viewClaimedForSlot
+    ) {
       return;
     }
 
-    let cancelled = false;
-    autoClaimedRef.current = false;
+    const activeCooldown = getAdCooldownRemainingSeconds();
+    if (activeCooldown > 0) {
+      setCooldownRemaining(activeCooldown);
+      setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
+      return;
+    }
+
+    clickLockRef.current = true;
+    const runId = ++activeRunIdRef.current;
+    const slotForAttempt = currentSlotId;
+    const uid = userIdRef.current;
+
     pendingSessionRef.current = null;
     setAdLoading(true);
     setAdLoadError(null);
     setAdCompleted(false);
-    setViewSession(null);
 
-    const retryAttempt = manualRetryAttemptRef.current;
-    manualRetryAttemptRef.current = null;
-
-    const attempt: MonetagAdAttempt =
-      retryAttempt && retryAttempt.slotId === currentSlotId
-        ? retryAttempt
-        : monetagAdAttempt && monetagAdAttempt.slotId === currentSlotId
-          ? monetagAdAttempt
-          : launchMonetagAdAttempt(currentSlotId);
-
-    // Prepare server-side verification session while show_12421207() runs
+    // Prepare server-side verification session
     const sessionStartPromise = fetch('/api/earnmoney/ad-session/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        uid: state.userId,
+        uid,
         mode: 'view',
-        slotId: currentSlotId,
-        isTg: isTelegramUser,
+        slotId: slotForAttempt,
+        isTg: isTelegramUserRef.current,
       }),
-    })
-      .then(async (res) => {
-        const data = (await res.json()) as Partial<AdSessionStartResponse> & { error?: string };
-        if (!res.ok || !data.sessionId || !data.adSessionToken) {
-          throw new Error(data.error || 'Unable to start ad verification session.');
-        }
-        const sess = { sessionId: data.sessionId, adSessionToken: data.adSessionToken };
-        if (!cancelled) {
-          pendingSessionRef.current = sess;
-        }
-        return sess;
-      });
+    }).then(async (res) => {
+      const data = (await res.json()) as Partial<AdSessionStartResponse> & { error?: string };
+      if (!res.ok || !data.sessionId || !data.adSessionToken) {
+        throw new Error(data.error || 'Unable to start ad verification session.');
+      }
+      const sess = { sessionId: data.sessionId, adSessionToken: data.adSessionToken };
+      if (activeRunIdRef.current === runId) {
+        pendingSessionRef.current = sess;
+      }
+      return sess;
+    });
 
-    // Credit reward ONLY inside .then() after the user watches the full Monetag ad
-    attempt.promise
+    // Call show_12421207() strictly once per click and credit reward ONLY inside .then()
+    invokeMonetagRewardedAd()
       .then(async () => {
-        if (cancelled) return;
+        if (activeRunIdRef.current !== runId) {
+          void sessionStartPromise.then((sess) => cancelServerSession(sess)).catch(() => undefined);
+          return;
+        }
+
         const sess = await sessionStartPromise;
-        if (cancelled) {
+        if (activeRunIdRef.current !== runId) {
           void cancelServerSession(sess);
           return;
         }
@@ -206,7 +243,7 @@ export const Modals: React.FC<ModalsProps> = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            uid: state.userId,
+            uid,
             sessionId: sess.sessionId,
             adSessionToken: sess.adSessionToken,
             adLoaded: true,
@@ -215,12 +252,14 @@ export const Modals: React.FC<ModalsProps> = ({
           }),
         });
         const impData = (await impRes.json()) as { ok?: boolean; error?: string };
-        if (cancelled) {
+        if (activeRunIdRef.current !== runId) {
           void cancelServerSession(sess);
           return;
         }
         if (!impRes.ok || !impData.ok) {
           void cancelServerSession(sess);
+          startAdCooldown(AD_COOLDOWN_SECONDS);
+          setCooldownRemaining(getAdCooldownRemainingSeconds());
           setAdLoading(false);
           setAdCompleted(false);
           setAdLoadError(impData.error || NO_AD_AVAILABLE_MESSAGE);
@@ -228,48 +267,43 @@ export const Modals: React.FC<ModalsProps> = ({
         }
 
         pendingSessionRef.current = null;
-        setViewSession(sess);
+        const credited = await onClaimAdSlotRef.current('view', slotForAttempt, sess);
+        if (activeRunIdRef.current !== runId) return;
+
+        if (credited === false) {
+          startAdCooldown(AD_COOLDOWN_SECONDS);
+          setCooldownRemaining(getAdCooldownRemainingSeconds());
+          setAdLoading(false);
+          setAdCompleted(false);
+          setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
+          return;
+        }
+
         setAdLoading(false);
         setAdLoadError(null);
+        setCooldownRemaining(0);
         setAdCompleted(true);
-
-        if (!autoClaimedRef.current) {
-          autoClaimedRef.current = true;
-          onClaimAdSlot('view', currentSlotId, sess);
-        }
       })
       .catch((err) => {
         console.error('[Monetag] show_12421207() rejected or failed:', err);
         void sessionStartPromise
           .then((sess) => cancelServerSession(sess))
           .catch(() => undefined);
-        if (cancelled) return;
+        if (activeRunIdRef.current !== runId) return;
+
         pendingSessionRef.current = null;
-        setViewSession(null);
+        if (getAdCooldownRemainingSeconds() <= 0) {
+          startAdCooldown(AD_COOLDOWN_SECONDS);
+        }
+        setCooldownRemaining(Math.max(1, getAdCooldownRemainingSeconds()));
         setAdLoading(false);
         setAdCompleted(false);
         setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
+      })
+      .finally(() => {
+        clickLockRef.current = false;
       });
-
-    return () => {
-      cancelled = true;
-      if (pendingSessionRef.current) {
-        void cancelServerSession(pendingSessionRef.current);
-        pendingSessionRef.current = null;
-      }
-    };
-  }, [
-    activeModal,
-    currentSlotId,
-    adsSlotEmpty,
-    viewClaimedForSlot,
-    adRetryNonce,
-    monetagAdAttempt,
-    state.userId,
-    isTelegramUser,
-    cancelServerSession,
-    onClaimAdSlot,
-  ]);
+  }, [adLoading, adsSlotEmpty, cancelServerSession, currentSlotId, viewClaimedForSlot]);
 
   useEffect(() => {
     if (activeModal !== 'ad_watch') {
@@ -285,6 +319,7 @@ export const Modals: React.FC<ModalsProps> = ({
 
   const handleCloseModal = () => {
     if (activeModal === 'ad_watch' && adLoading && pendingSessionRef.current) {
+      activeRunIdRef.current += 1;
       void cancelServerSession(pendingSessionRef.current);
       pendingSessionRef.current = null;
       onNotify('Ad cancelled before completion.');
@@ -332,6 +367,7 @@ export const Modals: React.FC<ModalsProps> = ({
   };
 
   const slots = Array.from({ length: dailyTotal }, (_, idx) => idx + 1);
+  const isSlotFinished = viewClaimedForSlot || adCompleted;
 
   return (
     <div
@@ -375,77 +411,121 @@ export const Modals: React.FC<ModalsProps> = ({
                   Ads budget is currently empty. Please check back later.
                 </p>
               </div>
-            ) : adLoadError ? (
-              <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-center">
-                <AlertTriangle className="mx-auto h-10 w-10 text-amber-600" />
-                <p className="font-display text-base font-extrabold text-amber-900">
-                  {adLoadError}
-                </p>
-                <p className="text-xs text-amber-700">
-                  Tap below to watch another available Monetag Rewarded Ad.
-                </p>
+            ) : isSlotFinished ? (
+              <div className="space-y-3">
+                <div className="rounded-2xl bg-[#F6F8FA] p-5 text-center">
+                  <CheckCircle2 className="mx-auto h-10 w-10 text-[#00944A]" />
+                  <p className="mt-2 font-display text-base font-extrabold text-[#111827]">
+                    Ad Verification Complete!
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    +{config.perAdViewReward.toFixed(4)} USDT view reward credited to your balance.
+                  </p>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => {
-                    manualRetryAttemptRef.current = launchMonetagAdAttempt(currentSlotId);
-                    setAdLoadError(null);
-                    setAdRetryNonce((n) => n + 1);
-                  }}
-                  className="mf-btn-outline-3d inline-flex min-h-[42px] items-center justify-center gap-2 px-4 py-2 text-xs font-extrabold text-amber-900"
+                  onClick={onClose}
+                  className="mf-btn-green-3d flex min-h-[48px] w-full items-center justify-center gap-2 px-4 py-3 text-sm font-extrabold"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Watch Ad Again</span>
+                  <span>Done — Reward Claimed ✅</span>
                 </button>
               </div>
             ) : (
-              <>
-                <div className="rounded-2xl bg-[#F6F8FA] p-5 text-center">
-                  {adLoading ? (
-                    <>
-                      <Loader2 className="mx-auto h-10 w-10 animate-spin text-[#00944A]" />
-                      <p className="mt-2 font-display text-lg font-extrabold text-[#111827]">
-                        Loading Ad... Please wait
-                      </p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Watch the full Monetag Rewarded Ad to earn +{config.perAdViewReward.toFixed(4)} USDT.
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 className="mx-auto h-10 w-10 text-[#00944A]" />
-                      <p className="mt-2 font-display text-base font-extrabold text-[#111827]">
-                        Ad Verification Complete!
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        +{config.perAdViewReward.toFixed(4)} USDT view reward credited to your balance.
-                      </p>
-                    </>
-                  )}
+              <div className="space-y-3.5">
+                {/* Clear 3-Step Instructions */}
+                <div className="rounded-2xl border border-[#00944A]/20 bg-emerald-50/70 p-4 text-left">
+                  <p className="font-display text-xs font-extrabold uppercase tracking-wide text-[#00944A]">
+                    Important Instructions to Earn Reward
+                  </p>
+                  <ol className="mt-2 space-y-1.5 text-xs font-semibold text-[#111827]">
+                    <li className="flex items-start gap-2">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#00944A] text-[10px] font-extrabold text-white">
+                        1
+                      </span>
+                      <span className="pt-0.5">Step 1: Click on the ad image</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#00944A] text-[10px] font-extrabold text-white">
+                        2
+                      </span>
+                      <span className="pt-0.5">Step 2: Wait for timer to finish</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#00944A] text-[10px] font-extrabold text-white">
+                        3
+                      </span>
+                      <span className="pt-0.5">Step 3: Click Continue</span>
+                    </li>
+                  </ol>
                 </div>
 
-                <div className="space-y-2.5">
-                  <button
-                    type="button"
-                    disabled={adLoading}
-                    onClick={() => {
-                      if (!viewClaimedForSlot && viewSession && !autoClaimedRef.current) {
-                        autoClaimedRef.current = true;
-                        onClaimAdSlot('view', currentSlotId, viewSession);
-                      }
-                      onClose();
-                    }}
-                    className="mf-btn-green-3d flex min-h-[48px] w-full items-center justify-center gap-2 px-4 py-3 text-sm font-extrabold disabled:opacity-60"
-                  >
-                    <span>
-                      {adLoading
-                        ? 'Loading Monetag Ad...'
-                        : viewClaimedForSlot || adCompleted
-                          ? 'Done — Reward Claimed ✅'
-                          : 'Close'}
-                    </span>
-                  </button>
-                </div>
-              </>
+                {adLoading ? (
+                  <div className="rounded-2xl bg-[#F6F8FA] p-5 text-center">
+                    <Loader2 className="mx-auto h-10 w-10 animate-spin text-[#00944A]" />
+                    <p className="mt-2 font-display text-lg font-extrabold text-[#111827]">
+                      Loading Ad... Please wait
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Follow Steps 1–3 above inside the ad so Monetag verifies +{config.perAdViewReward.toFixed(4)} USDT.
+                    </p>
+                  </div>
+                ) : adLoadError ? (
+                  <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-center">
+                    <AlertTriangle className="mx-auto h-10 w-10 text-amber-600" />
+                    <p className="font-display text-base font-extrabold text-amber-900">
+                      {adLoadError}
+                    </p>
+                    {cooldownRemaining > 0 ? (
+                      <div className="space-y-2">
+                        <div className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-2xl border border-amber-300 bg-amber-100/80 px-4 py-2 text-xs font-extrabold text-amber-900 tabular-nums">
+                          <Clock className="h-4 w-4 text-amber-700" />
+                          <span>Please wait {cooldownRemaining}s before retrying</span>
+                        </div>
+                        <p className="text-[11px] font-medium text-amber-700">
+                          30-second cooldown active to prevent ad spam.
+                        </p>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleWatchAdClick}
+                        className="mf-btn-outline-3d inline-flex min-h-[44px] items-center justify-center gap-2 px-5 py-2.5 text-xs font-extrabold text-amber-900"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>Watch Ad Again</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {cooldownRemaining > 0 ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="flex min-h-[48px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-extrabold text-amber-800 tabular-nums"
+                      >
+                        <Clock className="h-4 w-4" />
+                        <span>Ad Cooldown: Wait {cooldownRemaining}s</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={adLoading || isMonetagAdInFlight()}
+                        onClick={handleWatchAdClick}
+                        className="mf-btn-green-3d flex min-h-[48px] w-full items-center justify-center gap-2 px-4 py-3 text-sm font-extrabold disabled:opacity-60"
+                      >
+                        <PlayCircle className="h-5 w-5" />
+                        <span>
+                          {adLoading || isMonetagAdInFlight()
+                            ? 'Ad In Progress... Please Wait'
+                            : `Watch Ad (+${config.perAdViewReward.toFixed(4)} USDT)`}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}
