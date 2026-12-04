@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Headphones,
   Home,
+  Loader2,
   Lock,
   PlayCircle,
   RefreshCw,
@@ -24,18 +25,17 @@ import type {
   EarnMoneyTab,
   ModalType,
 } from '../../types/earnMoney';
-import { NO_AD_AVAILABLE_MESSAGE } from '../../utils/adVerification';
 import {
-  type AdLaunchAttempt,
-  getMonetagDirectUrl,
-  openDirectLinkUrlDetailed,
-  openExternalTelegramLink,
-} from '../../utils/telegram';
+  launchMonetagAdAttempt,
+  type MonetagAdAttempt,
+  NO_AD_AVAILABLE_MESSAGE,
+} from '../../utils/adVerification';
+import { openExternalTelegramLink } from '../../utils/telegram';
 
 interface ModalsProps {
   activeModal: ModalType;
   activeSlotId?: number;
-  adLaunchAttempt?: AdLaunchAttempt | null;
+  monetagAdAttempt?: MonetagAdAttempt | null;
   isTelegramUser?: boolean;
   state: EarnMoneyState;
   config: EarnMoneyConfig;
@@ -55,7 +55,7 @@ interface ModalsProps {
 export const Modals: React.FC<ModalsProps> = ({
   activeModal,
   activeSlotId,
-  adLaunchAttempt,
+  monetagAdAttempt,
   isTelegramUser = false,
   state,
   config,
@@ -81,29 +81,18 @@ export const Modals: React.FC<ModalsProps> = ({
   const currentSlotClaim = state.adSlotClaims?.[String(currentSlotId)];
   const viewClaimedForSlot = Boolean(currentSlotClaim?.view_reward_claimed);
 
-  const [adSecondsLeft, setAdSecondsLeft] = useState(15);
-  const [adStarted, setAdStarted] = useState(false);
   const [adLoading, setAdLoading] = useState(false);
   const [adLoadError, setAdLoadError] = useState<string | null>(null);
-  const [adDebugLine, setAdDebugLine] = useState<string | null>(null);
-  const [adRetryStatus, setAdRetryStatus] = useState<string | null>(null);
-  const [adFallbackActive, setAdFallbackActive] = useState(false);
-  const [adSdkCompleted, setAdSdkCompleted] = useState(false);
+  const [adCompleted, setAdCompleted] = useState(false);
   const [adRetryNonce, setAdRetryNonce] = useState(0);
   const [viewSession, setViewSession] = useState<{
     sessionId: string;
     adSessionToken: string;
   } | null>(null);
 
-  const activeSessionRef = useRef<{ sessionId: string; adSessionToken: string } | null>(null);
-  activeSessionRef.current = viewSession;
-  const adDeadlineRef = useRef<number | null>(null);
   const autoClaimedRef = useRef(false);
-  const fallbackAttemptedRef = useRef(false);
-  const manualRetryLaunchRef = useRef<AdLaunchAttempt | null>(null);
-  const [pageVisible, setPageVisible] = useState(() =>
-    typeof document === 'undefined' ? true : document.visibilityState === 'visible'
-  );
+  const manualRetryAttemptRef = useRef<MonetagAdAttempt | null>(null);
+  const pendingSessionRef = useRef<{ sessionId: string; adSessionToken: string } | null>(null);
 
   const [supportMsg, setSupportMsg] = useState('');
   const [supportSent, setSupportSent] = useState(false);
@@ -135,238 +124,139 @@ export const Modals: React.FC<ModalsProps> = ({
 
   useEffect(() => {
     if (activeModal !== 'ad_watch') {
-      fallbackAttemptedRef.current = false;
-      adDeadlineRef.current = null;
-    }
-  }, [activeModal, currentSlotId]);
-
-  useEffect(() => {
-    if (activeModal !== 'ad_watch') {
-      setAdStarted(false);
       setAdLoading(false);
       setAdLoadError(null);
-      setAdDebugLine(null);
-      setAdRetryStatus(null);
-      setAdFallbackActive(false);
-      setAdSdkCompleted(false);
+      setAdCompleted(false);
       setViewSession(null);
-      adDeadlineRef.current = null;
+      pendingSessionRef.current = null;
       autoClaimedRef.current = false;
       return;
     }
 
     if (adsSlotEmpty) {
-      setAdStarted(false);
       setAdLoading(false);
       setAdLoadError(null);
-      setAdDebugLine(null);
-      setAdRetryStatus(null);
-      setAdFallbackActive(false);
-      setAdSdkCompleted(false);
+      setAdCompleted(false);
       setViewSession(null);
-      adDeadlineRef.current = null;
+      pendingSessionRef.current = null;
       return;
     }
 
     if (viewClaimedForSlot) {
-      setAdSecondsLeft(0);
       setAdLoading(false);
-      setAdStarted(false);
       setAdLoadError(null);
-      setAdDebugLine(null);
-      setAdRetryStatus(null);
-      setAdFallbackActive(false);
-      setAdSdkCompleted(false);
+      setAdCompleted(true);
       setViewSession(null);
-      adDeadlineRef.current = null;
+      pendingSessionRef.current = null;
       return;
     }
 
     let cancelled = false;
     autoClaimedRef.current = false;
-    fallbackAttemptedRef.current = false;
-    adDeadlineRef.current = null;
-
-    setAdSecondsLeft(5);
-    setAdStarted(false);
+    pendingSessionRef.current = null;
     setAdLoading(true);
     setAdLoadError(null);
-    setAdDebugLine(null);
-    setAdRetryStatus(null);
-    setAdFallbackActive(false);
-    setAdSdkCompleted(false);
+    setAdCompleted(false);
     setViewSession(null);
 
-    const buildDebugLine = (directLink: string, openStatus: string): string => {
-      let directDomain = '';
-      if (directLink) {
-        try {
-          directDomain = new URL(directLink).hostname || 'invalid';
-        } catch {
-          directDomain = 'invalid-url';
+    const retryAttempt = manualRetryAttemptRef.current;
+    manualRetryAttemptRef.current = null;
+
+    const attempt: MonetagAdAttempt =
+      retryAttempt && retryAttempt.slotId === currentSlotId
+        ? retryAttempt
+        : monetagAdAttempt && monetagAdAttempt.slotId === currentSlotId
+          ? monetagAdAttempt
+          : launchMonetagAdAttempt(currentSlotId);
+
+    // Prepare server-side verification session while show_12421207() runs
+    const sessionStartPromise = fetch('/api/earnmoney/ad-session/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        uid: state.userId,
+        mode: 'view',
+        slotId: currentSlotId,
+        isTg: isTelegramUser,
+      }),
+    })
+      .then(async (res) => {
+        const data = (await res.json()) as Partial<AdSessionStartResponse> & { error?: string };
+        if (!res.ok || !data.sessionId || !data.adSessionToken) {
+          throw new Error(data.error || 'Unable to start ad verification session.');
         }
-      }
-      const directStatus = directLink ? `yes (${directDomain})` : 'no';
-      return `DirectLink: ${directStatus} | Open: ${openStatus}`;
-    };
+        const sess = { sessionId: data.sessionId, adSessionToken: data.adSessionToken };
+        if (!cancelled) {
+          pendingSessionRef.current = sess;
+        }
+        return sess;
+      });
 
-    const runExternalAdFlow = async (): Promise<void> => {
-      if (cancelled || fallbackAttemptedRef.current) return;
-      fallbackAttemptedRef.current = true;
-
-      const retryLaunch = manualRetryLaunchRef.current;
-      manualRetryLaunchRef.current = null;
-
-      const directLink =
-        getMonetagDirectUrl(config.monetagDirectLink) ||
-        getMonetagDirectUrl(config.monetagLink) ||
-        '';
-
-      const launch: AdLaunchAttempt =
-        retryLaunch && retryLaunch.slotId === currentSlotId
-          ? retryLaunch
-          : adLaunchAttempt && adLaunchAttempt.slotId === currentSlotId
-            ? adLaunchAttempt
-            : {
-                nonce: Date.now(),
-                slotId: currentSlotId,
-                openedAt: Date.now(),
-                directLink,
-                openResult: openDirectLinkUrlDetailed(directLink),
-              };
-
-      if (!launch.directLink) {
-        console.warn('[Monetag] No monetagDirectLink configured for Watch Ad.');
-        setViewSession(null);
-        setAdLoading(false);
-        setAdStarted(false);
-        setAdRetryStatus(null);
-        setAdFallbackActive(false);
-        setAdDebugLine(buildDebugLine(launch.directLink, 'failed (no direct link URL set)'));
-        setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
-        return;
-      }
-
-      if (!launch.openResult.opened) {
-        console.warn('[Monetag] Unable to open Monetag ad link:', launch.openResult.reason);
-        setViewSession(null);
-        setAdLoading(false);
-        setAdStarted(false);
-        setAdRetryStatus(null);
-        setAdFallbackActive(false);
-        setAdDebugLine(buildDebugLine(launch.directLink, `failed (${launch.openResult.reason})`));
-        setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
-        return;
-      }
-
-      try {
-        setAdRetryStatus('Opening sponsored ad in external browser...');
-
-        const fbStartRes = await fetch('/api/earnmoney/ad-session/start', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            uid: state.userId,
-            mode: 'view',
-            slotId: currentSlotId,
-            isTg: isTelegramUser,
-            fallbackMode: 'direct_link',
-          }),
-        });
-        const fbStartData = (await fbStartRes.json()) as Partial<AdSessionStartResponse> & {
-          error?: string;
-        };
+    // Credit reward ONLY inside .then() after the user watches the full Monetag ad
+    attempt.promise
+      .then(async () => {
         if (cancelled) return;
-
-        if (!fbStartRes.ok || !fbStartData.sessionId || !fbStartData.adSessionToken) {
-          console.warn('[Monetag] Ad session start failed:', fbStartData.error);
-          setViewSession(null);
-          setAdLoading(false);
-          setAdStarted(false);
-          setAdRetryStatus(null);
-          setAdFallbackActive(false);
-          setAdDebugLine(
-            buildDebugLine(
-              launch.directLink,
-              `opened via ${launch.openResult.method}, session start failed (${fbStartData.error || fbStartRes.status})`
-            )
-          );
-          setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
+        const sess = await sessionStartPromise;
+        if (cancelled) {
+          void cancelServerSession(sess);
           return;
         }
 
-        const fbSession = {
-          sessionId: fbStartData.sessionId,
-          adSessionToken: fbStartData.adSessionToken,
-        };
-
-        const fbImpRes = await fetch('/api/earnmoney/ad-session/impression', {
+        const impRes = await fetch('/api/earnmoney/ad-session/impression', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             uid: state.userId,
-            sessionId: fbSession.sessionId,
-            adSessionToken: fbSession.adSessionToken,
+            sessionId: sess.sessionId,
+            adSessionToken: sess.adSessionToken,
             adLoaded: true,
             adImpression: true,
-            sdkProvider: launch.openResult.method,
+            sdkProvider: 'Monetag_12421207',
           }),
         });
-        const fbImpData = (await fbImpRes.json()) as { ok?: boolean; error?: string };
-        if (cancelled) return;
-
-        if (!fbImpRes.ok || !fbImpData.ok) {
-          console.warn('[Monetag] Ad impression failed:', fbImpData.error);
-          void cancelServerSession(fbSession);
-          setViewSession(null);
+        const impData = (await impRes.json()) as { ok?: boolean; error?: string };
+        if (cancelled) {
+          void cancelServerSession(sess);
+          return;
+        }
+        if (!impRes.ok || !impData.ok) {
+          void cancelServerSession(sess);
           setAdLoading(false);
-          setAdStarted(false);
-          setAdRetryStatus(null);
-          setAdFallbackActive(false);
-          setAdDebugLine(
-            buildDebugLine(
-              launch.directLink,
-              `opened via ${launch.openResult.method}, impression failed (${fbImpData.error || fbImpRes.status})`
-            )
-          );
-          setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
+          setAdCompleted(false);
+          setAdLoadError(impData.error || NO_AD_AVAILABLE_MESSAGE);
           return;
         }
 
-        const fallbackSeconds = Math.max(5, Number(fbStartData.minWatchSeconds) || 5);
-        adDeadlineRef.current = Date.now() + fallbackSeconds * 1000;
-        setViewSession(fbSession);
-        setAdFallbackActive(true);
-        setAdSecondsLeft(fallbackSeconds);
-        setAdSdkCompleted(true);
+        pendingSessionRef.current = null;
+        setViewSession(sess);
         setAdLoading(false);
-        setAdRetryStatus(null);
         setAdLoadError(null);
-        setAdDebugLine(null);
-        setAdStarted(true);
-      } catch (err) {
-        console.warn('[Monetag] External ad verification failed:', err);
+        setAdCompleted(true);
+
+        if (!autoClaimedRef.current) {
+          autoClaimedRef.current = true;
+          onClaimAdSlot('view', currentSlotId, sess);
+        }
+      })
+      .catch((err) => {
+        console.error('[Monetag] show_12421207() rejected or failed:', err);
+        void sessionStartPromise
+          .then((sess) => cancelServerSession(sess))
+          .catch(() => undefined);
         if (cancelled) return;
-        const errMsg = err instanceof Error ? err.message : String(err || 'unknown error');
+        pendingSessionRef.current = null;
         setViewSession(null);
         setAdLoading(false);
-        setAdStarted(false);
-        setAdRetryStatus(null);
-        setAdFallbackActive(false);
-        setAdDebugLine(
-          buildDebugLine(
-            launch.directLink,
-            `opened via ${launch.openResult.method}, request error: ${errMsg}`
-          )
-        );
+        setAdCompleted(false);
         setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
-      }
-    };
-
-    void runExternalAdFlow();
+      });
 
     return () => {
       cancelled = true;
+      if (pendingSessionRef.current) {
+        void cancelServerSession(pendingSessionRef.current);
+        pendingSessionRef.current = null;
+      }
     };
   }, [
     activeModal,
@@ -374,12 +264,11 @@ export const Modals: React.FC<ModalsProps> = ({
     adsSlotEmpty,
     viewClaimedForSlot,
     adRetryNonce,
-    adLaunchAttempt,
-    config.monetagLink,
-    config.monetagDirectLink,
+    monetagAdAttempt,
     state.userId,
     isTelegramUser,
     cancelServerSession,
+    onClaimAdSlot,
   ]);
 
   useEffect(() => {
@@ -392,92 +281,13 @@ export const Modals: React.FC<ModalsProps> = ({
     }
   }, [activeModal]);
 
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const syncVisibility = () => {
-      setPageVisible(document.visibilityState === 'visible');
-    };
-    document.addEventListener('visibilitychange', syncVisibility);
-    window.addEventListener('focus', syncVisibility);
-    window.addEventListener('pageshow', syncVisibility);
-    return () => {
-      document.removeEventListener('visibilitychange', syncVisibility);
-      window.removeEventListener('focus', syncVisibility);
-      window.removeEventListener('pageshow', syncVisibility);
-    };
-  }, []);
-
-  // Wall-clock countdown so Direct Link 5s stay completes accurately when user returns
-  const isCountingDown =
-    activeModal === 'ad_watch' && adStarted && !adLoadError && adSecondsLeft > 0;
-
-  useEffect(() => {
-    if (!isCountingDown) return;
-
-    const syncRemaining = () => {
-      setPageVisible(typeof document === 'undefined' ? true : document.visibilityState === 'visible');
-      if (adDeadlineRef.current) {
-        const remaining = Math.max(0, Math.ceil((adDeadlineRef.current - Date.now()) / 1000));
-        setAdSecondsLeft(remaining);
-      } else {
-        setAdSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
-      }
-    };
-
-    const timer = window.setInterval(syncRemaining, 250);
-    const deadlineMs = adDeadlineRef.current
-      ? Math.max(50, adDeadlineRef.current - Date.now() + 60)
-      : 5060;
-    const exactTimeout = window.setTimeout(syncRemaining, deadlineMs);
-
-    document.addEventListener('visibilitychange', syncRemaining);
-    window.addEventListener('focus', syncRemaining);
-    window.addEventListener('pageshow', syncRemaining);
-    return () => {
-      window.clearInterval(timer);
-      window.clearTimeout(exactTimeout);
-      document.removeEventListener('visibilitychange', syncRemaining);
-      window.removeEventListener('focus', syncRemaining);
-      window.removeEventListener('pageshow', syncRemaining);
-    };
-  }, [isCountingDown]);
-
-  // Verify the view and credit reward after user returns and 5s countdown completes
-  useEffect(() => {
-    if (
-      activeModal !== 'ad_watch' ||
-      !adStarted ||
-      !adSdkCompleted ||
-      adSecondsLeft > 0 ||
-      adLoadError ||
-      viewClaimedForSlot ||
-      !viewSession ||
-      !pageVisible ||
-      autoClaimedRef.current
-    ) {
-      return;
-    }
-    autoClaimedRef.current = true;
-    onClaimAdSlot('view', currentSlotId, viewSession);
-  }, [
-    activeModal,
-    adStarted,
-    adSdkCompleted,
-    adSecondsLeft,
-    adLoadError,
-    viewClaimedForSlot,
-    viewSession,
-    pageVisible,
-    currentSlotId,
-    onClaimAdSlot,
-  ]);
-
   if (!activeModal) return null;
 
   const handleCloseModal = () => {
-    if (activeModal === 'ad_watch' && adStarted && adSecondsLeft > 0 && viewSession) {
-      void cancelServerSession(viewSession);
-      onNotify('Ad closed early. Reward cancelled.');
+    if (activeModal === 'ad_watch' && adLoading && pendingSessionRef.current) {
+      void cancelServerSession(pendingSessionRef.current);
+      pendingSessionRef.current = null;
+      onNotify('Ad cancelled before completion.');
     }
     onClose();
   };
@@ -571,37 +381,20 @@ export const Modals: React.FC<ModalsProps> = ({
                 <p className="font-display text-base font-extrabold text-amber-900">
                   {adLoadError}
                 </p>
-                {adDebugLine && (
-                  <p className="break-words text-[10px] leading-snug font-mono text-slate-500">
-                    {adDebugLine}
-                  </p>
-                )}
                 <p className="text-xs text-amber-700">
-                  Tap below to check for another available sponsored ad slot.
+                  Tap below to watch another available Monetag Rewarded Ad.
                 </p>
                 <button
                   type="button"
                   onClick={() => {
-                    const directUrl =
-                      getMonetagDirectUrl(config.monetagDirectLink) ||
-                      getMonetagDirectUrl(config.monetagLink) ||
-                      '';
-                    manualRetryLaunchRef.current = {
-                      nonce: Date.now() + Math.random(),
-                      slotId: currentSlotId,
-                      openedAt: Date.now(),
-                      directLink: directUrl,
-                      openResult: openDirectLinkUrlDetailed(directUrl),
-                    };
-                    fallbackAttemptedRef.current = false;
-                    setAdRetryStatus(null);
-                    setAdDebugLine(null);
+                    manualRetryAttemptRef.current = launchMonetagAdAttempt(currentSlotId);
+                    setAdLoadError(null);
                     setAdRetryNonce((n) => n + 1);
                   }}
                   className="mf-btn-outline-3d inline-flex min-h-[42px] items-center justify-center gap-2 px-4 py-2 text-xs font-extrabold text-amber-900"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Try Again</span>
+                  <span>Watch Ad Again</span>
                 </button>
               </div>
             ) : (
@@ -609,28 +402,12 @@ export const Modals: React.FC<ModalsProps> = ({
                 <div className="rounded-2xl bg-[#F6F8FA] p-5 text-center">
                   {adLoading ? (
                     <>
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                        {adRetryStatus || 'Loading Ad... Please wait'}
-                      </p>
-                      <p className="mt-2 font-display text-2xl font-extrabold text-[#00944A]">
-                        Verifying Ad Load...
+                      <Loader2 className="mx-auto h-10 w-10 animate-spin text-[#00944A]" />
+                      <p className="mt-2 font-display text-lg font-extrabold text-[#111827]">
+                        Loading Ad... Please wait
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
-                        Preparing your sponsored ad view.
-                      </p>
-                    </>
-                  ) : !viewClaimedForSlot && adSecondsLeft > 0 ? (
-                    <>
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                        {adFallbackActive ? 'Sponsored Offer Opened' : 'Verifying Sponsored Ad'}
-                      </p>
-                      <p className="mt-2 font-display text-4xl font-extrabold text-[#00944A] tabular-nums">
-                        {adSecondsLeft}s
-                      </p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {adFallbackActive
-                          ? 'Stay 5 seconds on the opened ad page to complete this slot.'
-                          : 'Keep this window open until the timer finishes to earn your reward.'}
+                        Watch the full Monetag Rewarded Ad to earn +{config.perAdViewReward.toFixed(4)} USDT.
                       </p>
                     </>
                   ) : (
@@ -649,15 +426,9 @@ export const Modals: React.FC<ModalsProps> = ({
                 <div className="space-y-2.5">
                   <button
                     type="button"
-                    disabled={
-                      adLoading ||
-                      Boolean(adLoadError) ||
-                      (!viewClaimedForSlot && (!adStarted || adSecondsLeft > 0 || !viewSession)) ||
-                      viewClaimedForSlot
-                    }
+                    disabled={adLoading}
                     onClick={() => {
-                      if (!viewSession) return;
-                      if (!autoClaimedRef.current) {
+                      if (!viewClaimedForSlot && viewSession && !autoClaimedRef.current) {
                         autoClaimedRef.current = true;
                         onClaimAdSlot('view', currentSlotId, viewSession);
                       }
@@ -667,12 +438,10 @@ export const Modals: React.FC<ModalsProps> = ({
                   >
                     <span>
                       {adLoading
-                        ? 'Waiting for Ad to Load...'
-                        : !viewClaimedForSlot && adSecondsLeft > 0
-                          ? `Please watch ad... ${adSecondsLeft}s`
-                          : viewClaimedForSlot
-                            ? 'View Reward Claimed ✅'
-                            : `Claim +${config.perAdViewReward.toFixed(4)} USDT`}
+                        ? 'Loading Monetag Ad...'
+                        : viewClaimedForSlot || adCompleted
+                          ? 'Done — Reward Claimed ✅'
+                          : 'Close'}
                     </span>
                   </button>
                 </div>

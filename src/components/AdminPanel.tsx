@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_EARNMONEY_CONFIG,
+  DEFAULT_MONETAG_LINK,
   normalizeMonetagLink,
   normalizeTaskType,
   TASK_TYPES,
@@ -52,8 +53,6 @@ import {
   ensureAdminConfigDocsSeeded,
   fetchAllAdminSnapshot,
   fetchAppConfigFromServer,
-  fetchMonetagDirectLink,
-  saveMonetagDirectLink,
   saveSettingsToFirestore,
   saveTaskToFirestore,
   subscribeToAdminUsers,
@@ -212,8 +211,8 @@ export const AdminPanel: React.FC = () => {
   const [adsSlotPriceForAdvertiser, setAdsSlotPriceForAdvertiser] = useState(
     String(DEFAULT_EARNMONEY_CONFIG.adsSlotPriceForAdvertiser)
   );
-  const [monetagDirectLink, setMonetagDirectLink] = useState(
-    DEFAULT_EARNMONEY_CONFIG.monetagDirectLink || ''
+  const [monetagLink, setMonetagLink] = useState(
+    DEFAULT_EARNMONEY_CONFIG.monetagLink || DEFAULT_MONETAG_LINK
   );
   const [adsSavedMsg, setAdsSavedMsg] = useState<string | null>(null);
 
@@ -499,9 +498,7 @@ export const AdminPanel: React.FC = () => {
       String(cfg.dailyAdsLimitPerUser ?? DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser)
     );
     setAdsSlotPriceForAdvertiser(String(cfg.adsSlotPriceForAdvertiser ?? 5));
-    const resolvedDirect =
-      normalizeMonetagLink(cfg.monetagDirectLink) || normalizeMonetagLink(cfg.monetagLink);
-    setMonetagDirectLink(resolvedDirect);
+    setMonetagLink(normalizeMonetagLink(cfg.monetagLink));
 
     setMaintenanceMode(Boolean(cfg.maintenanceMode));
     setMaintenanceMessage(cfg.maintenanceMessage || DEFAULT_EARNMONEY_CONFIG.maintenanceMessage);
@@ -545,40 +542,17 @@ export const AdminPanel: React.FC = () => {
       if (active) setLoadingOverview(false);
     });
 
-    void fetchMonetagDirectLink().then((link) => {
-      if (!active || !link) return;
-      setMonetagDirectLink((prev) => prev || link);
-      setCurrentConfig((prev) => {
-        const resolved =
-          normalizeMonetagLink(prev.monetagDirectLink) ||
-          normalizeMonetagLink(prev.monetagLink) ||
-          link;
-        return {
-          ...prev,
-          monetagLink: resolved,
-          monetagDirectLink: resolved,
-        };
-      });
-    });
-
     const unsubConfig = subscribeToAppConfig(
       true,
       (cfg, meta) => {
-        setCurrentConfig((prev) => {
-          const resolved =
-            normalizeMonetagLink(cfg.monetagDirectLink) ||
-            normalizeMonetagLink(cfg.monetagLink) ||
-            normalizeMonetagLink(prev.monetagDirectLink) ||
-            '';
-          return {
-            ...cfg,
-            monetagLink: resolved,
-            monetagDirectLink: resolved,
-          };
-        });
-        setTasks(Array.isArray(cfg.tasks) ? cfg.tasks : []);
+        const normalizedCfg: EarnMoneyConfig = {
+          ...cfg,
+          monetagLink: normalizeMonetagLink(cfg.monetagLink),
+        };
+        setCurrentConfig(normalizedCfg);
+        setTasks(Array.isArray(normalizedCfg.tasks) ? normalizedCfg.tasks : []);
         if (!initialConfigPopulatedRef.current) {
-          applyConfigToForm(cfg);
+          applyConfigToForm(normalizedCfg);
           if (meta?.settingsLoaded && meta?.adsConfigLoaded) {
             initialConfigPopulatedRef.current = true;
           }
@@ -627,20 +601,13 @@ export const AdminPanel: React.FC = () => {
         return;
       }
       await ensureAdminConfigDocsSeeded();
-      const [serverCfg, fallbackDirect, snapshot] = await Promise.all([
+      const [serverCfg, snapshot] = await Promise.all([
         fetchAppConfigFromServer(true),
-        fetchMonetagDirectLink(),
         fetchAllAdminSnapshot(currentConfigRef.current),
       ]);
-      const resolvedDirect =
-        normalizeMonetagLink(serverCfg.monetagDirectLink) ||
-        normalizeMonetagLink(serverCfg.monetagLink) ||
-        fallbackDirect ||
-        '';
       const mergedCfg: EarnMoneyConfig = {
         ...serverCfg,
-        monetagLink: resolvedDirect,
-        monetagDirectLink: resolvedDirect,
+        monetagLink: normalizeMonetagLink(serverCfg.monetagLink),
       };
       setCurrentConfig(mergedCfg);
       applyConfigToForm(mergedCfg);
@@ -834,20 +801,10 @@ export const AdminPanel: React.FC = () => {
       showToast('err', 'Total Daily Ad Slots must be between 1 and 1000.');
       return;
     }
-    const cleanDirectLink = monetagDirectLink.trim();
-    if (cleanDirectLink && !isValidHttpUrl(cleanDirectLink)) {
-      showToast('err', 'Monetag Direct Link must be a valid http/https URL.');
-      return;
-    }
+    const cleanMonetag = normalizeMonetagLink(monetagLink);
+    setMonetagLink(cleanMonetag);
 
     try {
-      let savedDirectLink = cleanDirectLink;
-      try {
-        savedDirectLink = await saveMonetagDirectLink(cleanDirectLink);
-      } catch (err) {
-        console.warn('[Admin] Server fallback file write skipped:', err);
-      }
-      setMonetagDirectLink(savedDirectLink);
       await saveConfigPayload('ads', {
         premiumAdsEnabled,
         premiumAdsBudget: Number.parseFloat(premiumAdsBudget),
@@ -855,8 +812,7 @@ export const AdminPanel: React.FC = () => {
         perAdClickReward: 0,
         dailyAdsLimitPerUser: parsedLimit,
         adsSlotPriceForAdvertiser: Number.parseFloat(adsSlotPriceForAdvertiser),
-        monetagLink: savedDirectLink,
-        monetagDirectLink: savedDirectLink,
+        monetagLink: cleanMonetag,
       });
     } catch (err) {
       showToast('err', err instanceof Error ? err.message : 'Failed to save Premium Ads Settings.');
@@ -2171,25 +2127,25 @@ export const AdminPanel: React.FC = () => {
 
                   <div className="md:col-span-3">
                     <label
-                      htmlFor="admin-monetag-direct-link"
+                      htmlFor="admin-monetag-link"
                       className="block text-xs font-semibold text-zinc-300 mb-1.5"
                     >
-                      Monetag Direct Link (Primary Ad URL)
+                      Monetag Rewarded SDK Script
                     </label>
                     <input
-                      id="admin-monetag-direct-link"
-                      type="url"
+                      id="admin-monetag-link"
+                      type="text"
                       required
-                      value={monetagDirectLink}
+                      value={monetagLink}
                       onChange={(e) => {
-                        setMonetagDirectLink(e.target.value);
+                        setMonetagLink(e.target.value);
                         setAdsSavedMsg(null);
                       }}
-                      placeholder="https://otieu.com/4/..."
+                      placeholder={DEFAULT_MONETAG_LINK}
                       className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
                     />
                     <p className="mt-1 text-[11px] text-zinc-500">
-                      Opened directly in external browser via Telegram.WebApp.openLink() when users tap Watch Ad. Saved to Firestore and synced live for all users.
+                      Monetag Rewarded SDK (show_12421207) runs natively from index.html head and rewards users in the .then() callback after watching the full ad.
                     </p>
                   </div>
                 </div>

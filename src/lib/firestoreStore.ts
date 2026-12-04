@@ -106,10 +106,6 @@ export function buildBotSettingsDoc(cfg: EarnMoneyConfig) {
 }
 
 export function buildAdsConfigDoc(cfg: EarnMoneyConfig) {
-  const rawDirect =
-    cfg.monetagDirectLink !== undefined ? cfg.monetagDirectLink : cfg.monetagLink;
-  const resolvedDirect =
-    normalizeMonetagLink(rawDirect) || normalizeMonetagLink(cfg.monetagLink);
   return {
     premiumAdsEnabled: cfg.premiumAdsEnabled !== false,
     premiumAdsBudget: Number(numOr(cfg.premiumAdsBudget, 100, 0).toFixed(4)),
@@ -120,7 +116,7 @@ export function buildAdsConfigDoc(cfg: EarnMoneyConfig) {
       Math.floor(numOr(cfg.dailyAdsLimitPerUser, DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser, 1))
     ),
     adsSlotPriceForAdvertiser: Number(numOr(cfg.adsSlotPriceForAdvertiser, 5, 0).toFixed(4)),
-    monetagLink: resolvedDirect.slice(0, 600),
+    monetagLink: normalizeMonetagLink(cfg.monetagLink).slice(0, 600),
     updatedAt: (cfg.updatedAt || new Date().toISOString()).slice(0, 64),
   };
 }
@@ -209,13 +205,6 @@ function mergeConfigParts(
     ),
     monetagLink: normalizeMonetagLink(
       typeof a.monetagLink === 'string' ? a.monetagLink : DEFAULT_EARNMONEY_CONFIG.monetagLink
-    ),
-    monetagDirectLink: normalizeMonetagLink(
-      typeof a.monetagDirectLink === 'string'
-        ? a.monetagDirectLink
-        : typeof a.monetagLink === 'string'
-          ? a.monetagLink
-          : ''
     ),
 
     maintenanceMode: Boolean(s.maintenanceMode),
@@ -1472,39 +1461,4 @@ export async function fetchAllAdminSnapshot(config: EarnMoneyConfig): Promise<{
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, USERS_COLLECTION);
   }
-}
-
-export async function fetchMonetagDirectLink(): Promise<string> {
-  try {
-    const res = await fetch(`/api/earnmoney/ad-fallback-config?t=${Date.now()}`, {
-      cache: 'no-store',
-      headers: {
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        Pragma: 'no-cache',
-      },
-    });
-    if (!res.ok) return '';
-    const data = (await res.json()) as { monetagDirectLink?: unknown };
-    return typeof data.monetagDirectLink === 'string'
-      ? normalizeMonetagLink(data.monetagDirectLink)
-      : '';
-  } catch (err) {
-    console.warn('[AdsConfig] Failed to fetch monetagDirectLink:', err);
-    return '';
-  }
-}
-
-export async function saveMonetagDirectLink(url: string): Promise<string> {
-  const clean = url.trim();
-  const res = await fetch('/api/earnmoney/ad-fallback-config', {
-    method: 'POST',
-    cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ monetagDirectLink: clean }),
-  });
-  const data = (await res.json()) as { ok?: boolean; monetagDirectLink?: string; error?: string };
-  if (!res.ok) {
-    throw new Error(data.error || 'Failed to save Monetag Direct Link.');
-  }
-  return typeof data.monetagDirectLink === 'string' ? data.monetagDirectLink.trim() : clean;
 }

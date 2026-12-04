@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, Loader2, ShieldAlert, Sparkles, X } from 'lucide-react';
+import { Loader2, ShieldAlert, Sparkles, X } from 'lucide-react';
 import type { EarnMoneyConfig } from '../../types/earnMoney';
 import { NO_AD_AVAILABLE_MESSAGE } from '../../utils/adVerification';
-import { getMonetagDirectUrl, openDirectLinkUrlDetailed } from '../../utils/telegram';
 
 interface HomeInterstitialAdProps {
   open: boolean;
@@ -18,20 +17,15 @@ export const HomeInterstitialAd: React.FC<HomeInterstitialAdProps> = ({
   onCloseToHome,
 }) => {
   const [phase, setPhase] = useState<'loading' | 'shown' | 'failed'>('shown');
-  const [provider, setProvider] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setPhase('shown');
-    setProvider('DirectLink');
     setErrorMsg(null);
-  }, [open, triggerCount, config.monetagLink]);
+  }, [open, triggerCount]);
 
   if (!open) return null;
-
-  const directUrl =
-    getMonetagDirectUrl(config.monetagDirectLink) || getMonetagDirectUrl(config.monetagLink);
 
   return (
     <div
@@ -87,28 +81,7 @@ export const HomeInterstitialAd: React.FC<HomeInterstitialAdProps> = ({
                 <p className="text-xs leading-relaxed text-zinc-300">
                   Earn daily USDT BEP20 rewards by watching verified sponsored ad slots and finishing tasks.
                 </p>
-                {provider && (
-                  <p className="text-[11px] font-semibold text-emerald-400">
-                    Verified Ad Network: {provider}
-                  </p>
-                )}
               </div>
-
-              {directUrl && (
-                <a
-                  href={directUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    openDirectLinkUrlDetailed(directUrl);
-                  }}
-                  className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#00944A] px-4 py-3 text-xs font-extrabold text-white shadow-lg hover:bg-[#00a854]"
-                >
-                  <span>Visit Sponsored Offer</span>
-                  <ExternalLink className="h-4 w-4" />
-                </a>
-              )}
             </>
           )}
 

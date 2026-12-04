@@ -25,7 +25,6 @@ import {
   completeTaskInFirestore,
   ensureUserDocInFirestore,
   fetchAppConfigFromServer,
-  fetchMonetagDirectLink,
   markChannelJoinedInFirestore,
   submitWithdrawInFirestore,
   subscribeToAppConfig,
@@ -38,12 +37,13 @@ import type {
   EarnMoneyTab,
   ModalType,
 } from './types/earnMoney';
-import { NO_AD_AVAILABLE_MESSAGE } from './utils/adVerification';
 import {
-  type AdLaunchAttempt,
-  getMonetagDirectUrl,
+  launchMonetagAdAttempt,
+  type MonetagAdAttempt,
+  NO_AD_AVAILABLE_MESSAGE,
+} from './utils/adVerification';
+import {
   initTelegramWebApp,
-  openDirectLinkUrlDetailed,
   openExternalTelegramLink,
 } from './utils/telegram';
 
@@ -128,7 +128,7 @@ const EarnMoneyApp: React.FC = () => {
   const [activeTab, setActiveTab] = useState<EarnMoneyTab>('home');
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [activeAdSlotId, setActiveAdSlotId] = useState<number>(1);
-  const [adLaunchAttempt, setAdLaunchAttempt] = useState<AdLaunchAttempt | null>(null);
+  const [monetagAdAttempt, setMonetagAdAttempt] = useState<MonetagAdAttempt | null>(null);
   const [showHomeInterstitial, setShowHomeInterstitial] = useState(false);
   const [homeAdTriggerCount, setHomeAdTriggerCount] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -161,30 +161,13 @@ const EarnMoneyApp: React.FC = () => {
   // Server-forced Firestore settings, Ads Config, and Active Tasks listener (no cached settings)
   useEffect(() => {
     let active = true;
-    let latestDirectLink = '';
-
-    const applyServerConfig = (nextConfig: EarnMoneyConfig, fallbackDirectLink: string) => {
-      if (!active) return;
-      const resolvedDirect =
-        getMonetagDirectUrl(nextConfig.monetagDirectLink) ||
-        getMonetagDirectUrl(nextConfig.monetagLink) ||
-        getMonetagDirectUrl(fallbackDirectLink) ||
-        '';
-      setConfig({
-        ...nextConfig,
-        monetagLink: resolvedDirect,
-        monetagDirectLink: resolvedDirect,
-      });
-    };
 
     const forceReloadFromServer = async () => {
       try {
-        const [directLink, serverCfg] = await Promise.all([
-          fetchMonetagDirectLink(),
-          fetchAppConfigFromServer(false),
-        ]);
-        latestDirectLink = directLink;
-        applyServerConfig(serverCfg, directLink);
+        const serverCfg = await fetchAppConfigFromServer(false);
+        if (active) {
+          setConfig(serverCfg);
+        }
       } catch (err) {
         console.warn('[AppConfig] Server refresh failed:', err);
       }
@@ -193,7 +176,9 @@ const EarnMoneyApp: React.FC = () => {
     void forceReloadFromServer();
 
     const unsubConfig = subscribeToAppConfig(false, (nextConfig) => {
-      applyServerConfig(nextConfig, latestDirectLink);
+      if (active) {
+        setConfig(nextConfig);
+      }
     });
 
     const handleResume = () => {
@@ -297,20 +282,9 @@ const EarnMoneyApp: React.FC = () => {
       const limitReached = state.dailyAdsCompleted >= dailyLimit;
 
       if (!adsEmpty && !alreadyClaimed && !limitReached) {
-        const directUrl =
-          getMonetagDirectUrl(config.monetagDirectLink) ||
-          getMonetagDirectUrl(config.monetagLink) ||
-          '';
-        const openResult = openDirectLinkUrlDetailed(directUrl);
-        setAdLaunchAttempt({
-          nonce: Date.now() + Math.random(),
-          slotId: nextSlot,
-          openedAt: Date.now(),
-          directLink: directUrl,
-          openResult,
-        });
+        setMonetagAdAttempt(launchMonetagAdAttempt(nextSlot));
       } else {
-        setAdLaunchAttempt(null);
+        setMonetagAdAttempt(null);
       }
     }
     setActiveModal(modal);
@@ -394,7 +368,9 @@ const EarnMoneyApp: React.FC = () => {
     const now = Date.now();
     if (isTaskCompletedForUser(task, state, now)) return;
     if (task.url) {
-      openExternalTelegramLink(task.url);
+      if (!openExternalTelegramLink(task.url)) {
+        window.open(task.url, '_blank', 'noopener,noreferrer');
+      }
     }
 
     const safeReward = Number(Math.min(100, Math.max(0, task.rewardUsdt)).toFixed(4));
@@ -735,12 +711,12 @@ const EarnMoneyApp: React.FC = () => {
       <Modals
         activeModal={activeModal}
         activeSlotId={activeAdSlotId}
-        adLaunchAttempt={adLaunchAttempt}
+        monetagAdAttempt={monetagAdAttempt}
         isTelegramUser={tgUser.isTelegramUser}
         state={state}
         config={config}
         onClose={() => {
-          setAdLaunchAttempt(null);
+          setMonetagAdAttempt(null);
           setActiveModal(null);
         }}
         onClaimAdSlot={handleClaimAdSlot}

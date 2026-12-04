@@ -56,7 +56,6 @@ export interface EarnMoneyConfig {
   dailyAdsLimitPerUser: number;
   adsSlotPriceForAdvertiser: number;
   monetagLink: string;
-  monetagDirectLink?: string;
 
   // 3. Maintenance Mode Settings
   maintenanceMode: boolean;
@@ -154,7 +153,6 @@ export interface AdSessionStartResponse {
   sessionId: string;
   adSessionToken: string;
   minWatchSeconds: number;
-  fallbackMode?: 'sdk' | 'direct_link';
 }
 
 export interface AdCheckReport {

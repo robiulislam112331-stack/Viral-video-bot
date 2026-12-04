@@ -249,29 +249,6 @@ async function ensureTelegramUserInFirestoreRest(params: {
   }
 }
 
-async function fetchMonetagLinkFromFirestoreRest(): Promise<string> {
-  const base = firestoreRestBaseUrl();
-  if (!base) return '';
-  try {
-    const res = await fetch(
-      `${base}/ads_config/app?key=${encodeURIComponent(FIREBASE_CFG.apiKey)}`
-    );
-    if (!res.ok) return '';
-    const docJson = (await res.json()) as {
-      fields?: Record<string, { stringValue?: string }>;
-    };
-    const val = (docJson.fields?.monetagLink?.stringValue || '').trim();
-    if (!val || val.includes('<') || /libtl\.com/i.test(val)) return '';
-    const parsed = new URL(val);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      return parsed.toString();
-    }
-    return '';
-  } catch {
-    return '';
-  }
-}
-
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
@@ -299,77 +276,8 @@ async function startServer() {
     },
   ];
 
-  // --- Ad Fallback Direct Link Persistence (no Firestore rules change needed) ---
+  // --- Server-Side Ad Session Verification (Monetag Rewarded SDK .then() completion) ---
 
-  const AD_FALLBACK_FILE = path.resolve(__dirname, 'data', 'earnmoney_ad_fallback.json');
-
-  function readMonetagDirectLink(): string {
-    try {
-      if (!fs.existsSync(AD_FALLBACK_FILE)) return '';
-      const raw = JSON.parse(fs.readFileSync(AD_FALLBACK_FILE, 'utf-8')) as {
-        monetagDirectLink?: unknown;
-      };
-      return typeof raw.monetagDirectLink === 'string' ? raw.monetagDirectLink.trim() : '';
-    } catch {
-      return '';
-    }
-  }
-
-  function writeMonetagDirectLink(url: string): void {
-    const dir = path.dirname(AD_FALLBACK_FILE);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(
-      AD_FALLBACK_FILE,
-      JSON.stringify({ monetagDirectLink: url, updatedAt: new Date().toISOString() }, null, 2),
-      'utf-8'
-    );
-  }
-
-  app.get('/api/earnmoney/ad-fallback-config', async (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    let link = readMonetagDirectLink();
-    if (!link || link.includes('<') || /libtl\.com/i.test(link)) {
-      link = await fetchMonetagLinkFromFirestoreRest();
-    }
-    res.json({ monetagDirectLink: link });
-  });
-
-  app.post('/api/earnmoney/ad-fallback-config', (req, res) => {
-    const body = (req.body || {}) as Record<string, unknown>;
-    const raw = typeof body.monetagDirectLink === 'string' ? body.monetagDirectLink.trim() : '';
-    if (raw.length > 600) {
-      res.status(400).json({ error: 'Monetag Direct Link must be 600 characters or less.' });
-      return;
-    }
-    if (raw) {
-      try {
-        const parsed = new URL(raw);
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-          res.status(400).json({ error: 'Monetag Direct Link must start with http:// or https://.' });
-          return;
-        }
-      } catch {
-        res.status(400).json({ error: 'Monetag Direct Link must be a valid URL.' });
-        return;
-      }
-    }
-    try {
-      writeMonetagDirectLink(raw);
-      res.json({ ok: true, monetagDirectLink: raw });
-    } catch (err) {
-      console.error('[Server] Failed to save monetagDirectLink:', err);
-      res.status(500).json({ error: 'Unable to save Monetag Direct Link.' });
-    }
-  });
-
-  // --- Server-Side Ad Session Verification (View-Only + 5s Direct Link Fallback) ---
-
-  const AD_MIN_VIEW_SECONDS = 15;
-  const AD_MIN_VIEW_MS = 14500;
-  const AD_FALLBACK_VIEW_SECONDS = 5;
-  const AD_FALLBACK_VIEW_MS = 4500;
   const AD_SESSION_TTL_MS = 15 * 60 * 1000;
   const NO_AD_AVAILABLE_MSG = 'No ad available right now, try again shortly';
 
@@ -378,7 +286,6 @@ async function startServer() {
     uid: string;
     slotId: number;
     mode: 'view';
-    fallbackMode: 'sdk' | 'direct_link';
     createdAt: number;
     expiresAt: number;
     loadedAt: number | null;
@@ -395,10 +302,9 @@ async function startServer() {
     uid: string,
     slotId: number,
     mode: 'view',
-    fallbackMode: 'sdk' | 'direct_link',
     expiresAt: number
   ): string {
-    const payload = `${sessionId}.${uid}.${slotId}.${mode}.${fallbackMode}.${expiresAt}`;
+    const payload = `${sessionId}.${uid}.${slotId}.${mode}.${expiresAt}`;
     return crypto.createHmac('sha256', SERVER_SIGNING_SECRET).update(payload).digest('hex');
   }
 
@@ -409,7 +315,6 @@ async function startServer() {
       session.uid,
       session.slotId,
       session.mode,
-      session.fallbackMode,
       session.expiresAt
     );
     const a = Buffer.from(token, 'utf8');
@@ -440,9 +345,6 @@ async function startServer() {
       return;
     }
 
-    const fallbackMode: 'sdk' | 'direct_link' =
-      body.fallbackMode === 'direct_link' ? 'direct_link' : 'sdk';
-
     const requestedSlotRaw = Number(body.slotId);
     const slotId =
       Number.isInteger(requestedSlotRaw) && requestedSlotRaw >= 1 && requestedSlotRaw <= 10000
@@ -459,7 +361,6 @@ async function startServer() {
       uid,
       slotId,
       mode: 'view',
-      fallbackMode,
       createdAt: now,
       expiresAt,
       loadedAt: null,
@@ -474,15 +375,12 @@ async function startServer() {
       uid,
       slotId,
       'view',
-      fallbackMode,
       expiresAt
     );
     res.json({
       sessionId,
       adSessionToken,
-      minWatchSeconds:
-        fallbackMode === 'direct_link' ? AD_FALLBACK_VIEW_SECONDS : AD_MIN_VIEW_SECONDS,
-      fallbackMode,
+      minWatchSeconds: 0,
     });
   });
 
@@ -592,23 +490,11 @@ async function startServer() {
       return;
     }
 
-    const elapsedSinceImpression = now - session.impressionAt;
-    const minRequiredMs =
-      session.fallbackMode === 'direct_link' ? AD_FALLBACK_VIEW_MS : AD_MIN_VIEW_MS;
-    if (elapsedSinceImpression < minRequiredMs) {
-      const remainingSec = Math.ceil((minRequiredMs - elapsedSinceImpression) / 1000);
-      res.status(400).json({
-        error: `Please watch the full ad (${remainingSec}s remaining on server).`,
-      });
-      return;
-    }
-
     session.consumed = true;
     res.json({
       verified: true,
       slotId,
       mode: 'view',
-      fallbackMode: session.fallbackMode,
     });
   });
 
