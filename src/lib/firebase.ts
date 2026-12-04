@@ -14,8 +14,7 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
+  memoryLocalCache,
   type Firestore,
 } from 'firebase/firestore';
 import rawAppletConfig from '../../firebase-applet-config.json';
@@ -117,9 +116,7 @@ function initDb(): Firestore {
     return initializeFirestore(
       app,
       {
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
-        }),
+        localCache: memoryLocalCache(),
         experimentalAutoDetectLongPolling: true,
       },
       firestoreDatabaseId

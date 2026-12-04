@@ -249,10 +249,39 @@ async function ensureTelegramUserInFirestoreRest(params: {
   }
 }
 
+async function fetchMonetagLinkFromFirestoreRest(): Promise<string> {
+  const base = firestoreRestBaseUrl();
+  if (!base) return '';
+  try {
+    const res = await fetch(
+      `${base}/ads_config/app?key=${encodeURIComponent(FIREBASE_CFG.apiKey)}`
+    );
+    if (!res.ok) return '';
+    const docJson = (await res.json()) as {
+      fields?: Record<string, { stringValue?: string }>;
+    };
+    const val = (docJson.fields?.monetagLink?.stringValue || '').trim();
+    if (!val || val.includes('<') || /libtl\.com/i.test(val)) return '';
+    const parsed = new URL(val);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    next();
+  });
 
   const TELEGRAM_BOT_USERNAME =
     process.env.TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, '') || 'moneyxearnbot';
@@ -298,8 +327,13 @@ async function startServer() {
     );
   }
 
-  app.get('/api/earnmoney/ad-fallback-config', (_req, res) => {
-    res.json({ monetagDirectLink: readMonetagDirectLink() });
+  app.get('/api/earnmoney/ad-fallback-config', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    let link = readMonetagDirectLink();
+    if (!link || link.includes('<') || /libtl\.com/i.test(link)) {
+      link = await fetchMonetagLinkFromFirestoreRest();
+    }
+    res.json({ monetagDirectLink: link });
   });
 
   app.post('/api/earnmoney/ad-fallback-config', (req, res) => {
@@ -910,11 +944,18 @@ async function startServer() {
       appType: 'custom',
     });
 
+    const noCacheHtmlHeaders = {
+      'Content-Type': 'text/html',
+      'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+      Pragma: 'no-cache',
+      Expires: '0',
+    };
+
     app.get('/admin', async (req, res, next) => {
       try {
         const rawHtml = fs.readFileSync(path.resolve(__dirname, 'admin.html'), 'utf-8');
         const html = await vite.transformIndexHtml(req.originalUrl, rawHtml);
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+        res.status(200).set(noCacheHtmlHeaders).end(html);
       } catch (err) {
         next(err);
       }
@@ -926,18 +967,33 @@ async function startServer() {
       try {
         const rawHtml = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf-8');
         const html = await vite.transformIndexHtml(req.originalUrl, rawHtml);
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+        res.status(200).set(noCacheHtmlHeaders).end(html);
       } catch (err) {
         next(err);
       }
     });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    const setNoStoreHtml = (res: express.Response) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    };
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            setNoStoreHtml(res);
+          }
+        },
+      })
+    );
     app.get('/admin', (_req, res) => {
+      setNoStoreHtml(res);
       res.sendFile(path.resolve(distDir, 'admin.html'));
     });
     app.get('*', (_req, res) => {
+      setNoStoreHtml(res);
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
   }

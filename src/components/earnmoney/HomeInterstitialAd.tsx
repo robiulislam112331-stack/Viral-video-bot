@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, Loader2, ShieldAlert, Sparkles, X } from 'lucide-react';
 import type { EarnMoneyConfig } from '../../types/earnMoney';
-import { NO_AD_AVAILABLE_MESSAGE, loadAndShowVerifiedAd } from '../../utils/adVerification';
-import { getMonetagDirectUrl, openExternalTelegramLink } from '../../utils/telegram';
+import { NO_AD_AVAILABLE_MESSAGE } from '../../utils/adVerification';
+import { getMonetagDirectUrl, openDirectLinkUrlDetailed } from '../../utils/telegram';
 
 interface HomeInterstitialAdProps {
   open: boolean;
@@ -17,49 +17,21 @@ export const HomeInterstitialAd: React.FC<HomeInterstitialAdProps> = ({
   config,
   onCloseToHome,
 }) => {
-  const [phase, setPhase] = useState<'loading' | 'shown' | 'failed'>('loading');
+  const [phase, setPhase] = useState<'loading' | 'shown' | 'failed'>('shown');
   const [provider, setProvider] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-
-    let cancelled = false;
-    setPhase('loading');
-    setProvider('');
+    setPhase('shown');
+    setProvider('DirectLink');
     setErrorMsg(null);
-
-    void loadAndShowVerifiedAd({
-      monetagLink: config.monetagLink,
-      openDirectPopup: false,
-      maxRetries: 1,
-      isCancelled: () => cancelled,
-      callbacks: {
-        onAdLoaded: (p) => {
-          if (cancelled) return;
-          setProvider(p);
-        },
-        onAdImpression: (p) => {
-          if (cancelled) return;
-          setProvider(p);
-          setPhase('shown');
-        },
-        onAdFailedToLoad: (msg) => {
-          if (cancelled) return;
-          setErrorMsg(msg || NO_AD_AVAILABLE_MESSAGE);
-          setPhase('failed');
-        },
-      },
-    });
-
-    return () => {
-      cancelled = true;
-    };
   }, [open, triggerCount, config.monetagLink]);
 
   if (!open) return null;
 
-  const directUrl = (config.monetagDirectLink || '').trim() || getMonetagDirectUrl(config.monetagLink);
+  const directUrl =
+    getMonetagDirectUrl(config.monetagDirectLink) || getMonetagDirectUrl(config.monetagLink);
 
   return (
     <div
@@ -128,9 +100,8 @@ export const HomeInterstitialAd: React.FC<HomeInterstitialAdProps> = ({
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => {
-                    if (openExternalTelegramLink(directUrl)) {
-                      e.preventDefault();
-                    }
+                    e.preventDefault();
+                    openDirectLinkUrlDetailed(directUrl);
                   }}
                   className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#00944A] px-4 py-3 text-xs font-extrabold text-white shadow-lg hover:bg-[#00a854]"
                 >

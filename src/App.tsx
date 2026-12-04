@@ -24,6 +24,7 @@ import {
   claimAdSlotInFirestore,
   completeTaskInFirestore,
   ensureUserDocInFirestore,
+  fetchAppConfigFromServer,
   fetchMonetagDirectLink,
   markChannelJoinedInFirestore,
   submitWithdrawInFirestore,
@@ -39,9 +40,11 @@ import type {
 } from './types/earnMoney';
 import { NO_AD_AVAILABLE_MESSAGE } from './utils/adVerification';
 import {
+  type AdLaunchAttempt,
+  getMonetagDirectUrl,
   initTelegramWebApp,
+  openDirectLinkUrlDetailed,
   openExternalTelegramLink,
-  preloadMonetagSdk,
 } from './utils/telegram';
 
 function getLocalUserStateKey(uid: string): string {
@@ -125,6 +128,7 @@ const EarnMoneyApp: React.FC = () => {
   const [activeTab, setActiveTab] = useState<EarnMoneyTab>('home');
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [activeAdSlotId, setActiveAdSlotId] = useState<number>(1);
+  const [adLaunchAttempt, setAdLaunchAttempt] = useState<AdLaunchAttempt | null>(null);
   const [showHomeInterstitial, setShowHomeInterstitial] = useState(false);
   const [homeAdTriggerCount, setHomeAdTriggerCount] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -154,51 +158,59 @@ const EarnMoneyApp: React.FC = () => {
     document.title = `${config.botName} — USDT BEP20 Mini App`;
   }, [config.botName]);
 
-  const [adsConfigLoaded, setAdsConfigLoaded] = useState(false);
-
-  // Real-time Firestore listener for Settings, Ads Config, and Active Tasks
+  // Server-forced Firestore settings, Ads Config, and Active Tasks listener (no cached settings)
   useEffect(() => {
     let active = true;
     let latestDirectLink = '';
 
-    const fallbackTimer = window.setTimeout(() => {
-      if (active) setAdsConfigLoaded(true);
-    }, 2500);
-
-    void fetchMonetagDirectLink().then((link) => {
-      latestDirectLink = link;
-      if (active && link) {
-        setConfig((prev) => ({ ...prev, monetagDirectLink: link }));
-      }
-    });
-
-    const unsubConfig = subscribeToAppConfig(false, (nextConfig, meta) => {
-      if (active && meta?.adsConfigLoaded) {
-        setAdsConfigLoaded(true);
-      }
+    const applyServerConfig = (nextConfig: EarnMoneyConfig, fallbackDirectLink: string) => {
+      if (!active) return;
+      const resolvedDirect =
+        getMonetagDirectUrl(nextConfig.monetagDirectLink) ||
+        getMonetagDirectUrl(nextConfig.monetagLink) ||
+        getMonetagDirectUrl(fallbackDirectLink) ||
+        '';
       setConfig({
         ...nextConfig,
-        monetagDirectLink: latestDirectLink || nextConfig.monetagDirectLink || '',
+        monetagLink: resolvedDirect,
+        monetagDirectLink: resolvedDirect,
       });
+    };
+
+    const forceReloadFromServer = async () => {
+      try {
+        const [directLink, serverCfg] = await Promise.all([
+          fetchMonetagDirectLink(),
+          fetchAppConfigFromServer(false),
+        ]);
+        latestDirectLink = directLink;
+        applyServerConfig(serverCfg, directLink);
+      } catch (err) {
+        console.warn('[AppConfig] Server refresh failed:', err);
+      }
+    };
+
+    void forceReloadFromServer();
+
+    const unsubConfig = subscribeToAppConfig(false, (nextConfig) => {
+      applyServerConfig(nextConfig, latestDirectLink);
     });
+
+    const handleResume = () => {
+      if (document.visibilityState === 'visible') {
+        void forceReloadFromServer();
+      }
+    };
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('pageshow', handleResume);
+
     return () => {
       active = false;
-      window.clearTimeout(fallbackTimer);
       unsubConfig();
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('pageshow', handleResume);
     };
   }, []);
-
-  // Load Monetag Rewarded Interstitial SDK dynamically from saved config.monetagLink
-  useEffect(() => {
-    if (!adsConfigLoaded) return;
-    try {
-      void preloadMonetagSdk(config.monetagLink).catch((err) => {
-        console.error('[Monetag] preloadMonetagSdk rejected:', err);
-      });
-    } catch (err) {
-      console.error('[Monetag] preloadMonetagSdk error:', err);
-    }
-  }, [adsConfigLoaded, config.monetagLink]);
 
   // Persist user balance & state snapshot in localStorage on every update
   useEffect(() => {
@@ -279,6 +291,27 @@ const EarnMoneyApp: React.FC = () => {
         Math.max(1, slotId ?? state.nextSlotNumber ?? state.dailyAdsCompleted + 1)
       );
       setActiveAdSlotId(nextSlot);
+
+      const adsEmpty = !config.premiumAdsEnabled || config.premiumAdsBudget <= 0;
+      const alreadyClaimed = Boolean(state.adSlotClaims?.[String(nextSlot)]?.view_reward_claimed);
+      const limitReached = state.dailyAdsCompleted >= dailyLimit;
+
+      if (!adsEmpty && !alreadyClaimed && !limitReached) {
+        const directUrl =
+          getMonetagDirectUrl(config.monetagDirectLink) ||
+          getMonetagDirectUrl(config.monetagLink) ||
+          '';
+        const openResult = openDirectLinkUrlDetailed(directUrl);
+        setAdLaunchAttempt({
+          nonce: Date.now() + Math.random(),
+          slotId: nextSlot,
+          openedAt: Date.now(),
+          directLink: directUrl,
+          openResult,
+        });
+      } else {
+        setAdLaunchAttempt(null);
+      }
     }
     setActiveModal(modal);
   };
@@ -702,10 +735,14 @@ const EarnMoneyApp: React.FC = () => {
       <Modals
         activeModal={activeModal}
         activeSlotId={activeAdSlotId}
+        adLaunchAttempt={adLaunchAttempt}
         isTelegramUser={tgUser.isTelegramUser}
         state={state}
         config={config}
-        onClose={() => setActiveModal(null)}
+        onClose={() => {
+          setAdLaunchAttempt(null);
+          setActiveModal(null);
+        }}
         onClaimAdSlot={handleClaimAdSlot}
         onSelectAdSlot={(slotId) => handleOpenModal('ad_watch', slotId)}
         onAddTask={handleAddTask}

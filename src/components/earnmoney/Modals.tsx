@@ -24,21 +24,18 @@ import type {
   EarnMoneyTab,
   ModalType,
 } from '../../types/earnMoney';
+import { NO_AD_AVAILABLE_MESSAGE } from '../../utils/adVerification';
 import {
-  type AdVerificationDebug,
-  NO_AD_AVAILABLE_MESSAGE,
-  loadAndShowVerifiedAd,
-} from '../../utils/adVerification';
-import {
+  type AdLaunchAttempt,
   getMonetagDirectUrl,
   openDirectLinkUrlDetailed,
   openExternalTelegramLink,
-  parseMonetagConfig,
 } from '../../utils/telegram';
 
 interface ModalsProps {
   activeModal: ModalType;
   activeSlotId?: number;
+  adLaunchAttempt?: AdLaunchAttempt | null;
   isTelegramUser?: boolean;
   state: EarnMoneyState;
   config: EarnMoneyConfig;
@@ -58,6 +55,7 @@ interface ModalsProps {
 export const Modals: React.FC<ModalsProps> = ({
   activeModal,
   activeSlotId,
+  adLaunchAttempt,
   isTelegramUser = false,
   state,
   config,
@@ -102,6 +100,10 @@ export const Modals: React.FC<ModalsProps> = ({
   const adDeadlineRef = useRef<number | null>(null);
   const autoClaimedRef = useRef(false);
   const fallbackAttemptedRef = useRef(false);
+  const manualRetryLaunchRef = useRef<AdLaunchAttempt | null>(null);
+  const [pageVisible, setPageVisible] = useState(() =>
+    typeof document === 'undefined' ? true : document.visibilityState === 'visible'
+  );
 
   const [supportMsg, setSupportMsg] = useState('');
   const [supportSent, setSupportSent] = useState(false);
@@ -181,13 +183,11 @@ export const Modals: React.FC<ModalsProps> = ({
     }
 
     let cancelled = false;
-    let startedSession: { sessionId: string; adSessionToken: string } | null = null;
-    let latestSdkDebug: AdVerificationDebug | undefined;
     autoClaimedRef.current = false;
     fallbackAttemptedRef.current = false;
     adDeadlineRef.current = null;
 
-    setAdSecondsLeft(15);
+    setAdSecondsLeft(5);
     setAdStarted(false);
     setAdLoading(true);
     setAdLoadError(null);
@@ -197,25 +197,7 @@ export const Modals: React.FC<ModalsProps> = ({
     setAdSdkCompleted(false);
     setViewSession(null);
 
-    const buildDebugLine = (
-      sdkDebug: AdVerificationDebug | undefined,
-      directLink: string,
-      fallbackStatus: string
-    ): string => {
-      const parsed = parseMonetagConfig(config.monetagLink);
-      const sdkFunc =
-        sdkDebug?.sdkFunc ||
-        parsed.sdkFunc ||
-        (parsed.zoneId ? `show_${parsed.zoneId}` : 'none');
-      const zoneId = sdkDebug?.zoneId || parsed.zoneId || 'none';
-      const winType =
-        sdkDebug?.sdkTypeof ||
-        (typeof window !== 'undefined' && sdkFunc && sdkFunc !== 'none'
-          ? typeof (window as unknown as Record<string, unknown>)[sdkFunc]
-          : 'undefined');
-      const sdkExists = sdkDebug ? sdkDebug.sdkExists : winType === 'function';
-      const sdkErr = sdkDebug?.sdkError || 'none';
-
+    const buildDebugLine = (directLink: string, openStatus: string): string => {
       let directDomain = '';
       if (directLink) {
         try {
@@ -225,56 +207,60 @@ export const Modals: React.FC<ModalsProps> = ({
         }
       }
       const directStatus = directLink ? `yes (${directDomain})` : 'no';
-
-      return `SDK: ${sdkFunc} (zone ${zoneId}, typeof=${winType}, exists=${sdkExists ? 'yes' : 'no'}) | SDK Error: ${sdkErr} | DirectLink: ${directStatus} | Fallback: ${fallbackStatus}`;
+      return `DirectLink: ${directStatus} | Open: ${openStatus}`;
     };
 
-    const runDirectLinkFallback = async (
-      sessionToCancel?: { sessionId: string; adSessionToken: string } | null,
-      sdkDebug?: AdVerificationDebug
-    ): Promise<void> => {
+    const runExternalAdFlow = async (): Promise<void> => {
       if (cancelled || fallbackAttemptedRef.current) return;
       fallbackAttemptedRef.current = true;
-      const effectiveSdkDebug = sdkDebug || latestSdkDebug;
 
-      if (sessionToCancel) {
-        void cancelServerSession(sessionToCancel);
-      }
+      const retryLaunch = manualRetryLaunchRef.current;
+      manualRetryLaunchRef.current = null;
 
       const directLink =
-        (config.monetagDirectLink || '').trim() || getMonetagDirectUrl(config.monetagLink) || '';
+        getMonetagDirectUrl(config.monetagDirectLink) ||
+        getMonetagDirectUrl(config.monetagLink) ||
+        '';
 
-      if (!directLink) {
-        console.error('[Monetag] No monetagDirectLink configured for fallback.');
+      const launch: AdLaunchAttempt =
+        retryLaunch && retryLaunch.slotId === currentSlotId
+          ? retryLaunch
+          : adLaunchAttempt && adLaunchAttempt.slotId === currentSlotId
+            ? adLaunchAttempt
+            : {
+                nonce: Date.now(),
+                slotId: currentSlotId,
+                openedAt: Date.now(),
+                directLink,
+                openResult: openDirectLinkUrlDetailed(directLink),
+              };
+
+      if (!launch.directLink) {
+        console.warn('[Monetag] No monetagDirectLink configured for Watch Ad.');
         setViewSession(null);
         setAdLoading(false);
         setAdStarted(false);
         setAdRetryStatus(null);
         setAdFallbackActive(false);
-        setAdDebugLine(
-          buildDebugLine(effectiveSdkDebug, directLink, 'failed (no direct link URL set)')
-        );
+        setAdDebugLine(buildDebugLine(launch.directLink, 'failed (no direct link URL set)'));
         setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
         return;
       }
 
-      let openResult: ReturnType<typeof openDirectLinkUrlDetailed> | null = null;
+      if (!launch.openResult.opened) {
+        console.warn('[Monetag] Unable to open Monetag ad link:', launch.openResult.reason);
+        setViewSession(null);
+        setAdLoading(false);
+        setAdStarted(false);
+        setAdRetryStatus(null);
+        setAdFallbackActive(false);
+        setAdDebugLine(buildDebugLine(launch.directLink, `failed (${launch.openResult.reason})`));
+        setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
+        return;
+      }
+
       try {
-        setAdRetryStatus('Opening sponsored link...');
-        openResult = openDirectLinkUrlDetailed(directLink);
-        if (!openResult.opened) {
-          console.error('[Monetag] Unable to open Direct Link fallback:', openResult.reason);
-          setViewSession(null);
-          setAdLoading(false);
-          setAdStarted(false);
-          setAdRetryStatus(null);
-          setAdFallbackActive(false);
-          setAdDebugLine(
-            buildDebugLine(effectiveSdkDebug, directLink, `failed (${openResult.reason})`)
-          );
-          setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
-          return;
-        }
+        setAdRetryStatus('Opening sponsored ad in external browser...');
 
         const fbStartRes = await fetch('/api/earnmoney/ad-session/start', {
           method: 'POST',
@@ -293,7 +279,7 @@ export const Modals: React.FC<ModalsProps> = ({
         if (cancelled) return;
 
         if (!fbStartRes.ok || !fbStartData.sessionId || !fbStartData.adSessionToken) {
-          console.error('[Monetag] Fallback session start failed:', fbStartData.error);
+          console.warn('[Monetag] Ad session start failed:', fbStartData.error);
           setViewSession(null);
           setAdLoading(false);
           setAdStarted(false);
@@ -301,9 +287,8 @@ export const Modals: React.FC<ModalsProps> = ({
           setAdFallbackActive(false);
           setAdDebugLine(
             buildDebugLine(
-              effectiveSdkDebug,
-              directLink,
-              `opened via ${openResult.method}, session start failed (${fbStartData.error || fbStartRes.status})`
+              launch.directLink,
+              `opened via ${launch.openResult.method}, session start failed (${fbStartData.error || fbStartRes.status})`
             )
           );
           setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
@@ -324,14 +309,14 @@ export const Modals: React.FC<ModalsProps> = ({
             adSessionToken: fbSession.adSessionToken,
             adLoaded: true,
             adImpression: true,
-            sdkProvider: 'DirectLink',
+            sdkProvider: launch.openResult.method,
           }),
         });
         const fbImpData = (await fbImpRes.json()) as { ok?: boolean; error?: string };
         if (cancelled) return;
 
         if (!fbImpRes.ok || !fbImpData.ok) {
-          console.error('[Monetag] Fallback impression failed:', fbImpData.error);
+          console.warn('[Monetag] Ad impression failed:', fbImpData.error);
           void cancelServerSession(fbSession);
           setViewSession(null);
           setAdLoading(false);
@@ -340,9 +325,8 @@ export const Modals: React.FC<ModalsProps> = ({
           setAdFallbackActive(false);
           setAdDebugLine(
             buildDebugLine(
-              effectiveSdkDebug,
-              directLink,
-              `opened via ${openResult.method}, impression failed (${fbImpData.error || fbImpRes.status})`
+              launch.directLink,
+              `opened via ${launch.openResult.method}, impression failed (${fbImpData.error || fbImpRes.status})`
             )
           );
           setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
@@ -361,176 +345,25 @@ export const Modals: React.FC<ModalsProps> = ({
         setAdDebugLine(null);
         setAdStarted(true);
       } catch (err) {
-        console.error('[Monetag] Direct Link fallback failed:', err);
+        console.warn('[Monetag] External ad verification failed:', err);
         if (cancelled) return;
         const errMsg = err instanceof Error ? err.message : String(err || 'unknown error');
-        const statusPrefix = openResult?.opened
-          ? `opened via ${openResult.method}, request error: `
-          : 'failed: ';
         setViewSession(null);
         setAdLoading(false);
         setAdStarted(false);
         setAdRetryStatus(null);
         setAdFallbackActive(false);
         setAdDebugLine(
-          buildDebugLine(effectiveSdkDebug, directLink, `${statusPrefix}${errMsg}`)
+          buildDebugLine(
+            launch.directLink,
+            `opened via ${launch.openResult.method}, request error: ${errMsg}`
+          )
         );
         setAdLoadError(NO_AD_AVAILABLE_MESSAGE);
       }
     };
 
-    const runVerifiedAdFlow = async () => {
-      try {
-        // Step 1: Start signed SDK view session
-        const startRes = await fetch('/api/earnmoney/ad-session/start', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            uid: state.userId,
-            mode: 'view',
-            slotId: currentSlotId,
-            isTg: isTelegramUser,
-            fallbackMode: 'sdk',
-          }),
-        });
-        const startData = (await startRes.json()) as Partial<AdSessionStartResponse> & {
-          error?: string;
-        };
-        if (cancelled) return;
-
-        if (!startRes.ok || !startData.sessionId || !startData.adSessionToken) {
-          console.error('[Monetag] Ad session start failed, trying fallback:', startData.error);
-          latestSdkDebug = {
-            zoneId: parseMonetagConfig(config.monetagLink).zoneId || 'none',
-            sdkFunc: parseMonetagConfig(config.monetagLink).sdkFunc || 'none',
-            sdkExists: false,
-            sdkTypeof: 'not-checked',
-            sdkError: `Session start failed: ${startData.error || startRes.status}`,
-          };
-          await runDirectLinkFallback(null, latestSdkDebug);
-          return;
-        }
-
-        startedSession = {
-          sessionId: startData.sessionId,
-          adSessionToken: startData.adSessionToken,
-        };
-        const minSeconds = Math.max(15, Number(startData.minWatchSeconds) || 15);
-        setAdSecondsLeft(minSeconds);
-
-        // Step 2: Call Monetag SDK (parsed dynamically from config.monetagLink), retry ONCE on failure/no-fill, then fall back to Direct Link
-        let adLoadedConfirmed = false;
-
-        await loadAndShowVerifiedAd({
-          monetagLink: config.monetagLink,
-          openDirectPopup: true,
-          maxRetries: 1,
-          isCancelled: () => cancelled,
-          callbacks: {
-            onAdRetry: (_attempt, _maxRetries, msg) => {
-              if (cancelled) return;
-              latestSdkDebug = {
-                zoneId: parseMonetagConfig(config.monetagLink).zoneId || 'none',
-                sdkFunc: parseMonetagConfig(config.monetagLink).sdkFunc || 'none',
-                sdkExists:
-                  typeof (window as unknown as Record<string, unknown>)[
-                    parseMonetagConfig(config.monetagLink).sdkFunc || ''
-                  ] === 'function',
-                sdkTypeof:
-                  typeof (window as unknown as Record<string, unknown>)[
-                    parseMonetagConfig(config.monetagLink).sdkFunc || ''
-                  ],
-                sdkError: msg,
-              };
-              setAdRetryStatus('Retrying ad...');
-            },
-            onAdLoaded: () => {
-              adLoadedConfirmed = true;
-            },
-            onAdImpression: (provider) => {
-              if (cancelled || !startedSession || !adLoadedConfirmed) return;
-              void (async () => {
-                try {
-                  const impRes = await fetch('/api/earnmoney/ad-session/impression', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      uid: state.userId,
-                      sessionId: startedSession.sessionId,
-                      adSessionToken: startedSession.adSessionToken,
-                      adLoaded: true,
-                      adImpression: true,
-                      sdkProvider: provider,
-                    }),
-                  });
-                  const impData = (await impRes.json()) as { ok?: boolean; error?: string };
-                  if (cancelled) return;
-
-                  if (!impRes.ok || !impData.ok) {
-                    console.error('[Monetag] Impression failed:', impData.error);
-                    await runDirectLinkFallback(startedSession, latestSdkDebug);
-                    return;
-                  }
-
-                  adDeadlineRef.current = Date.now() + minSeconds * 1000;
-                  setViewSession(startedSession);
-                  setAdFallbackActive(false);
-                  setAdLoading(false);
-                  setAdRetryStatus(null);
-                  setAdLoadError(null);
-                  setAdDebugLine(null);
-                  setAdStarted(true);
-                } catch (err) {
-                  console.error('[Monetag] Impression request error:', err);
-                  if (!cancelled) {
-                    await runDirectLinkFallback(startedSession, latestSdkDebug);
-                  }
-                }
-              })();
-            },
-            onAdCompleted: () => {
-              if (!cancelled) {
-                setAdSdkCompleted(true);
-              }
-            },
-            onAdRejectedAfterImpression: (msg, debug) => {
-              if (cancelled || autoClaimedRef.current) return;
-              console.error('[Monetag] Ad rejected after impression:', msg);
-              if (debug) latestSdkDebug = debug;
-              setAdStarted(false);
-              setViewSession(null);
-              setAdLoading(true);
-              void runDirectLinkFallback(startedSession, debug || latestSdkDebug);
-            },
-            onAdFailedToLoad: (msg, debug) => {
-              if (cancelled) return;
-              console.error('[Monetag] SDK failed after retry, switching to Direct Link fallback:', msg);
-              if (debug) latestSdkDebug = debug;
-              void runDirectLinkFallback(startedSession, debug || latestSdkDebug);
-            },
-          },
-        });
-      } catch (err) {
-        console.error('[Monetag] runVerifiedAdFlow error:', err);
-        if (cancelled) return;
-        const parsed = parseMonetagConfig(config.monetagLink);
-        const fnName = parsed.sdkFunc || 'none';
-        const winType =
-          typeof window !== 'undefined' && fnName !== 'none'
-            ? typeof (window as unknown as Record<string, unknown>)[fnName]
-            : 'undefined';
-        latestSdkDebug = {
-          zoneId: parsed.zoneId || 'none',
-          sdkFunc: fnName,
-          sdkExists: winType === 'function',
-          sdkTypeof: winType,
-          sdkError: err instanceof Error ? err.message : String(err || 'runVerifiedAdFlow error'),
-        };
-        await runDirectLinkFallback(startedSession, latestSdkDebug);
-      }
-    };
-
-    void runVerifiedAdFlow();
+    void runExternalAdFlow();
 
     return () => {
       cancelled = true;
@@ -541,6 +374,7 @@ export const Modals: React.FC<ModalsProps> = ({
     adsSlotEmpty,
     viewClaimedForSlot,
     adRetryNonce,
+    adLaunchAttempt,
     config.monetagLink,
     config.monetagDirectLink,
     state.userId,
@@ -558,7 +392,22 @@ export const Modals: React.FC<ModalsProps> = ({
     }
   }, [activeModal]);
 
-  // Wall-clock countdown so Direct Link 5s stay and SDK countdown track real elapsed time accurately
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncVisibility = () => {
+      setPageVisible(document.visibilityState === 'visible');
+    };
+    document.addEventListener('visibilitychange', syncVisibility);
+    window.addEventListener('focus', syncVisibility);
+    window.addEventListener('pageshow', syncVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibility);
+      window.removeEventListener('focus', syncVisibility);
+      window.removeEventListener('pageshow', syncVisibility);
+    };
+  }, []);
+
+  // Wall-clock countdown so Direct Link 5s stay completes accurately when user returns
   const isCountingDown =
     activeModal === 'ad_watch' && adStarted && !adLoadError && adSecondsLeft > 0;
 
@@ -566,6 +415,7 @@ export const Modals: React.FC<ModalsProps> = ({
     if (!isCountingDown) return;
 
     const syncRemaining = () => {
+      setPageVisible(typeof document === 'undefined' ? true : document.visibilityState === 'visible');
       if (adDeadlineRef.current) {
         const remaining = Math.max(0, Math.ceil((adDeadlineRef.current - Date.now()) / 1000));
         setAdSecondsLeft(remaining);
@@ -580,19 +430,19 @@ export const Modals: React.FC<ModalsProps> = ({
       : 5060;
     const exactTimeout = window.setTimeout(syncRemaining, deadlineMs);
 
-    window.addEventListener('visibilitychange', syncRemaining);
+    document.addEventListener('visibilitychange', syncRemaining);
     window.addEventListener('focus', syncRemaining);
     window.addEventListener('pageshow', syncRemaining);
     return () => {
       window.clearInterval(timer);
       window.clearTimeout(exactTimeout);
-      window.removeEventListener('visibilitychange', syncRemaining);
+      document.removeEventListener('visibilitychange', syncRemaining);
       window.removeEventListener('focus', syncRemaining);
       window.removeEventListener('pageshow', syncRemaining);
     };
   }, [isCountingDown]);
 
-  // Complete the slot automatically when verified ad view / 5s Direct Link stay completes
+  // Verify the view and credit reward after user returns and 5s countdown completes
   useEffect(() => {
     if (
       activeModal !== 'ad_watch' ||
@@ -602,6 +452,7 @@ export const Modals: React.FC<ModalsProps> = ({
       adLoadError ||
       viewClaimedForSlot ||
       !viewSession ||
+      !pageVisible ||
       autoClaimedRef.current
     ) {
       return;
@@ -616,37 +467,10 @@ export const Modals: React.FC<ModalsProps> = ({
     adLoadError,
     viewClaimedForSlot,
     viewSession,
+    pageVisible,
     currentSlotId,
     onClaimAdSlot,
   ]);
-
-  // For normal SDK ads, cancel if user hides/leaves before countdown completes.
-  // For Direct Link fallback, the user intentionally visits the opened Direct Link for 5s, so keep running!
-  useEffect(() => {
-    if (
-      activeModal !== 'ad_watch' ||
-      !adStarted ||
-      adFallbackActive ||
-      adSecondsLeft <= 0 ||
-      adLoadError
-    ) {
-      return;
-    }
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        void cancelServerSession(activeSessionRef.current);
-        setAdStarted(false);
-        setViewSession(null);
-        setAdLoadError('Ad closed or hidden early. Watch full ad to earn.');
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [activeModal, adStarted, adFallbackActive, adSecondsLeft, adLoadError, cancelServerSession]);
 
   if (!activeModal) return null;
 
@@ -758,6 +582,17 @@ export const Modals: React.FC<ModalsProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    const directUrl =
+                      getMonetagDirectUrl(config.monetagDirectLink) ||
+                      getMonetagDirectUrl(config.monetagLink) ||
+                      '';
+                    manualRetryLaunchRef.current = {
+                      nonce: Date.now() + Math.random(),
+                      slotId: currentSlotId,
+                      openedAt: Date.now(),
+                      directLink: directUrl,
+                      openResult: openDirectLinkUrlDetailed(directUrl),
+                    };
                     fallbackAttemptedRef.current = false;
                     setAdRetryStatus(null);
                     setAdDebugLine(null);

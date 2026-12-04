@@ -1,4 +1,4 @@
-import { MONETAG_ZONE_ID, normalizeMonetagLink } from '../data/defaultEarnMoneyState';
+import { normalizeMonetagLink } from '../data/defaultEarnMoneyState';
 
 export interface TelegramUserInfo {
   id: string;
@@ -14,13 +14,18 @@ export interface TelegramUserInfo {
 interface TelegramWebAppWindow extends Window {
   Telegram?: {
     WebApp?: {
+      initData?: string;
+      platform?: string;
       ready?: () => void;
       expand?: () => void;
       isVersionAtLeast?: (ver: string) => boolean;
       setHeaderColor?: (color: string) => void;
       setBackgroundColor?: (color: string) => void;
       openTelegramLink?: (url: string) => void;
-      openLink?: (url: string) => void;
+      openLink?: (
+        url: string,
+        options?: { try_instant_view?: boolean; try_browser?: string }
+      ) => void;
       initDataUnsafe?: {
         start_param?: string;
         user?: {
@@ -36,92 +41,23 @@ interface TelegramWebAppWindow extends Window {
   [key: string]: unknown;
 }
 
-export interface ParsedMonetagConfig {
-  mode: 'sdk' | 'url';
-  srcUrl?: string;
-  zoneId?: string;
-  sdkFunc?: string;
-  directUrl?: string;
-}
-
-export function parseMonetagConfig(rawInput?: string): ParsedMonetagConfig {
-  const raw = normalizeMonetagLink(rawInput);
-  const defaultSdk = `show_${MONETAG_ZONE_ID}`;
-
-  if (/^\d{4,16}$/.test(raw)) {
-    return {
-      mode: 'sdk',
-      srcUrl: 'https://libtl.com/sdk.js',
-      zoneId: raw,
-      sdkFunc: `show_${raw}`,
-    };
-  }
-
-  const sdkOnlyMatch = raw.match(/^(show_(\d{4,16}))$/i);
-  if (sdkOnlyMatch) {
-    return {
-      mode: 'sdk',
-      srcUrl: 'https://libtl.com/sdk.js',
-      zoneId: sdkOnlyMatch[2],
-      sdkFunc: sdkOnlyMatch[1],
-    };
-  }
-
-  if (/^https?:\/\//i.test(raw) && !raw.includes('<')) {
-    try {
-      const parsed = new URL(raw);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        return { mode: 'url', directUrl: parsed.toString() };
-      }
-    } catch {
-      // fall through
-    }
-  }
-
-  const zoneMatch = raw.match(/data-zone\s*=\s*['"]?(\d{4,16})['"]?/i);
-  const sdkMatch = raw.match(/data-sdk\s*=\s*['"]?([a-zA-Z0-9_]{3,64})['"]?/i);
-  const srcMatch = raw.match(/src\s*=\s*['"]?([^'"\s>]+)['"]?/i);
-
-  if (zoneMatch || sdkMatch || srcMatch) {
-    const sdkZoneDigits = sdkMatch?.[1]?.match(/(\d{4,16})/)?.[1];
-    const zoneId = zoneMatch?.[1] || sdkZoneDigits || MONETAG_ZONE_ID;
-    const sdkFunc = sdkMatch?.[1] || `show_${zoneId}`;
-    let srcUrl = srcMatch?.[1] || 'https://libtl.com/sdk.js';
-    if (srcUrl.startsWith('//')) {
-      srcUrl = `https:${srcUrl}`;
-    }
-    try {
-      const parsedSrc = new URL(srcUrl);
-      if (parsedSrc.protocol === 'https:' || parsedSrc.protocol === 'http:') {
-        return {
-          mode: 'sdk',
-          srcUrl: parsedSrc.toString(),
-          zoneId,
-          sdkFunc,
-        };
-      }
-    } catch {
-      // fallback below
-    }
-  }
-
-  return {
-    mode: 'sdk',
-    srcUrl: 'https://libtl.com/sdk.js',
-    zoneId: MONETAG_ZONE_ID,
-    sdkFunc: defaultSdk,
-  };
-}
-
 export function getMonetagDirectUrl(monetagLink?: string): string | null {
-  const parsed = parseMonetagConfig(monetagLink);
-  return parsed.mode === 'url' && parsed.directUrl ? parsed.directUrl : null;
+  const clean = normalizeMonetagLink(monetagLink);
+  return clean || null;
 }
 
 export interface DirectLinkOpenResult {
   opened: boolean;
   method: 'Telegram.WebApp.openLink' | 'window.open' | 'none';
   reason: string;
+}
+
+export interface AdLaunchAttempt {
+  nonce: number;
+  slotId: number;
+  openedAt: number;
+  directLink: string;
+  openResult: DirectLinkOpenResult;
 }
 
 export function openDirectLinkUrlDetailed(url: string): DirectLinkOpenResult {
@@ -139,20 +75,27 @@ export function openDirectLinkUrlDetailed(url: string): DirectLinkOpenResult {
       };
     }
   } catch (err) {
-    console.error('[Monetag] Invalid direct link URL:', err);
+    console.warn('[Monetag] Invalid direct link URL:', err);
     return { opened: false, method: 'none', reason: 'invalid URL format' };
   }
 
   const win = window as unknown as TelegramWebAppWindow;
   const tg = win.Telegram?.WebApp;
+  const inTelegram = Boolean(
+    tg &&
+      typeof tg.openLink === 'function' &&
+      (Boolean(tg.initData) ||
+        Boolean(tg.initDataUnsafe?.user?.id) ||
+        Boolean(tg.platform && tg.platform !== 'unknown'))
+  );
   let tgOpenErr: string | null = null;
 
-  if (tg && typeof tg.openLink === 'function') {
+  if (inTelegram && tg && typeof tg.openLink === 'function') {
     try {
-      tg.openLink(clean);
+      tg.openLink(clean, { try_instant_view: false });
       return { opened: true, method: 'Telegram.WebApp.openLink', reason: 'ok' };
     } catch (err) {
-      console.error('[Monetag] Telegram WebApp openLink failed:', err);
+      console.warn('[Monetag] Telegram WebApp openLink failed:', err);
       tgOpenErr = err instanceof Error ? err.message : String(err || 'openLink threw');
     }
   }
@@ -167,16 +110,17 @@ export function openDirectLinkUrlDetailed(url: string): DirectLinkOpenResult {
       }
       return { opened: true, method: 'window.open', reason: 'ok' };
     }
-    return {
-      opened: false,
-      method: 'window.open',
-      reason: tgOpenErr
-        ? `Telegram.WebApp.openLink failed (${tgOpenErr}); window.open blocked (returned null)`
-        : 'window.open blocked (returned null)',
-    };
   } catch (err) {
-    console.error('[Monetag] Failed to open direct link via window.open:', err);
+    console.warn('[Monetag] Failed to open direct link via window.open:', err);
     const winErr = err instanceof Error ? err.message : String(err || 'window.open threw');
+    if (tg && typeof tg.openLink === 'function' && !inTelegram) {
+      try {
+        tg.openLink(clean, { try_instant_view: false });
+        return { opened: true, method: 'Telegram.WebApp.openLink', reason: 'ok' };
+      } catch (tgFallbackErr) {
+        console.warn('[Monetag] Telegram fallback openLink threw:', tgFallbackErr);
+      }
+    }
     return {
       opened: false,
       method: 'window.open',
@@ -185,74 +129,27 @@ export function openDirectLinkUrlDetailed(url: string): DirectLinkOpenResult {
         : `window.open error: ${winErr}`,
     };
   }
+
+  if (tg && typeof tg.openLink === 'function' && !inTelegram) {
+    try {
+      tg.openLink(clean, { try_instant_view: false });
+      return { opened: true, method: 'Telegram.WebApp.openLink', reason: 'ok' };
+    } catch (err) {
+      tgOpenErr = err instanceof Error ? err.message : String(err || 'openLink threw');
+    }
+  }
+
+  return {
+    opened: false,
+    method: 'window.open',
+    reason: tgOpenErr
+      ? `Telegram.WebApp.openLink failed (${tgOpenErr}); window.open blocked (returned null)`
+      : 'window.open blocked (returned null)',
+  };
 }
 
 export function openDirectLinkUrl(url: string): boolean {
   return openDirectLinkUrlDetailed(url).opened;
-}
-
-function ensureMonetagSdkLoaded(parsed: ParsedMonetagConfig): Promise<void> {
-  if (parsed.mode !== 'sdk' || !parsed.srcUrl || !parsed.sdkFunc || typeof document === 'undefined') {
-    return Promise.resolve();
-  }
-  const win = window as unknown as Record<string, unknown>;
-  if (typeof win[parsed.sdkFunc] === 'function') {
-    return Promise.resolve();
-  }
-
-  const staleScripts = document.querySelectorAll<HTMLScriptElement>('script[data-sdk]');
-  staleScripts.forEach((node) => {
-    if (node.getAttribute('data-sdk') !== parsed.sdkFunc || node.dataset.loadFailed === '1') {
-      node.remove();
-    }
-  });
-
-  const existing = document.querySelector<HTMLScriptElement>(
-    parsed.zoneId
-      ? `script[data-zone="${parsed.zoneId}"][data-sdk="${parsed.sdkFunc}"]`
-      : `script[data-sdk="${parsed.sdkFunc}"]`
-  );
-  if (existing) {
-    return new Promise((resolve) => {
-      window.setTimeout(resolve, 450);
-    });
-  }
-
-  return new Promise((resolve) => {
-    try {
-      const script = document.createElement('script');
-      script.src = parsed.srcUrl!;
-      script.async = true;
-      if (parsed.zoneId) script.setAttribute('data-zone', parsed.zoneId);
-      if (parsed.sdkFunc) script.setAttribute('data-sdk', parsed.sdkFunc);
-      script.onload = () => window.setTimeout(resolve, 150);
-      script.onerror = (err) => {
-        console.error('[Monetag] SDK script load error:', err);
-        script.dataset.loadFailed = '1';
-        script.remove();
-        resolve();
-      };
-      document.head.appendChild(script);
-      window.setTimeout(resolve, 1200);
-    } catch (err) {
-      console.error('[Monetag] Failed to append SDK script:', err);
-      resolve();
-    }
-  });
-}
-
-export async function preloadMonetagSdk(monetagLink?: string): Promise<boolean> {
-  if (typeof window === 'undefined') return false;
-  try {
-    const parsed = parseMonetagConfig(monetagLink);
-    if (parsed.mode !== 'sdk' || !parsed.sdkFunc) return false;
-    await ensureMonetagSdkLoaded(parsed);
-    const win = window as unknown as Record<string, unknown>;
-    return typeof win[parsed.sdkFunc] === 'function';
-  } catch (err) {
-    console.error('[Monetag] preloadMonetagSdk failed:', err);
-    return false;
-  }
 }
 
 export const DEFAULT_AVATAR = '/src/assets/images/earnmoney_avatar_1795708537961.jpg';
@@ -365,26 +262,4 @@ export function openExternalTelegramLink(url: string): boolean {
   }
 
   return false;
-}
-
-export async function triggerMonetagAd(monetagLink?: string): Promise<void> {
-  const parsed = parseMonetagConfig(monetagLink);
-  if (parsed.mode === 'url' && parsed.directUrl) {
-    openDirectLinkUrl(parsed.directUrl);
-    await new Promise((resolve) => window.setTimeout(resolve, 600));
-    return;
-  }
-
-  try {
-    await ensureMonetagSdkLoaded(parsed);
-    const win = window as unknown as Record<string, unknown>;
-    const fn = parsed.sdkFunc ? win[parsed.sdkFunc] : undefined;
-    if (typeof fn === 'function') {
-      await Promise.resolve((fn as () => Promise<unknown>)());
-      return;
-    }
-  } catch (err) {
-    console.error('[Monetag] triggerMonetagAd failed:', err);
-  }
-  await new Promise((resolve) => window.setTimeout(resolve, 600));
 }

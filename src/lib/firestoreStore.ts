@@ -4,7 +4,9 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   increment,
   onSnapshot,
   query,
@@ -104,6 +106,10 @@ export function buildBotSettingsDoc(cfg: EarnMoneyConfig) {
 }
 
 export function buildAdsConfigDoc(cfg: EarnMoneyConfig) {
+  const rawDirect =
+    cfg.monetagDirectLink !== undefined ? cfg.monetagDirectLink : cfg.monetagLink;
+  const resolvedDirect =
+    normalizeMonetagLink(rawDirect) || normalizeMonetagLink(cfg.monetagLink);
   return {
     premiumAdsEnabled: cfg.premiumAdsEnabled !== false,
     premiumAdsBudget: Number(numOr(cfg.premiumAdsBudget, 100, 0).toFixed(4)),
@@ -114,7 +120,7 @@ export function buildAdsConfigDoc(cfg: EarnMoneyConfig) {
       Math.floor(numOr(cfg.dailyAdsLimitPerUser, DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser, 1))
     ),
     adsSlotPriceForAdvertiser: Number(numOr(cfg.adsSlotPriceForAdvertiser, 5, 0).toFixed(4)),
-    monetagLink: normalizeMonetagLink(cfg.monetagLink).slice(0, 600),
+    monetagLink: resolvedDirect.slice(0, 600),
     updatedAt: (cfg.updatedAt || new Date().toISOString()).slice(0, 64),
   };
 }
@@ -203,6 +209,13 @@ function mergeConfigParts(
     ),
     monetagLink: normalizeMonetagLink(
       typeof a.monetagLink === 'string' ? a.monetagLink : DEFAULT_EARNMONEY_CONFIG.monetagLink
+    ),
+    monetagDirectLink: normalizeMonetagLink(
+      typeof a.monetagDirectLink === 'string'
+        ? a.monetagDirectLink
+        : typeof a.monetagLink === 'string'
+          ? a.monetagLink
+          : ''
     ),
 
     maintenanceMode: Boolean(s.maintenanceMode),
@@ -410,8 +423,35 @@ export function normalizeUserDocToEarnMoneyState(
   return state;
 }
 
+export async function fetchAppConfigFromServer(
+  includeInactiveTasks: boolean
+): Promise<EarnMoneyConfig> {
+  const settingsRef = doc(db, SETTINGS_COLLECTION, SINGLETON_DOC_ID);
+  const adsRef = doc(db, ADS_CONFIG_COLLECTION, SINGLETON_DOC_ID);
+  const tasksRef = includeInactiveTasks
+    ? collection(db, TASKS_COLLECTION)
+    : query(collection(db, TASKS_COLLECTION), where('active', '==', true));
+
+  const [sSnap, aSnap, tSnap] = await Promise.all([
+    getDocFromServer(settingsRef),
+    getDocFromServer(adsRef),
+    getDocsFromServer(tasksRef),
+  ]);
+
+  const settingsRaw = sSnap.exists() ? (sSnap.data() as Record<string, unknown>) : null;
+  const adsRaw = aSnap.exists() ? (aSnap.data() as Record<string, unknown>) : null;
+  const tasksList: BonusTaskItem[] = [];
+  tSnap.forEach((docSnap) => {
+    tasksList.push(normalizeTaskDoc(docSnap.id, docSnap.data() as Record<string, unknown>));
+  });
+  tasksList.sort((a, b) => a.title.localeCompare(b.title));
+
+  return mergeConfigParts(settingsRaw, adsRaw, tasksList);
+}
+
 /**
- * Subscribe to Settings, Ads Config, and Tasks in real time via Firestore onSnapshot.
+ * Force-loads Settings, Ads Config, and Tasks directly from Firestore server on open,
+ * then keeps them synced in real time via Firestore onSnapshot.
  */
 export function subscribeToAppConfig(
   includeInactiveTasks: boolean,
@@ -421,6 +461,7 @@ export function subscribeToAppConfig(
   ) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
+  let cancelled = false;
   let settingsRaw: Record<string, unknown> | null = null;
   let adsRaw: Record<string, unknown> | null = null;
   let settingsLoaded = false;
@@ -428,15 +469,58 @@ export function subscribeToAppConfig(
   let tasksList: BonusTaskItem[] = [];
 
   const emit = () => {
+    if (cancelled) return;
     onChange(mergeConfigParts(settingsRaw, adsRaw, tasksList), {
       adsConfigLoaded,
       settingsLoaded,
     });
   };
 
+  const settingsRef = doc(db, SETTINGS_COLLECTION, SINGLETON_DOC_ID);
+  const adsRef = doc(db, ADS_CONFIG_COLLECTION, SINGLETON_DOC_ID);
+  const tasksRef = includeInactiveTasks
+    ? collection(db, TASKS_COLLECTION)
+    : query(collection(db, TASKS_COLLECTION), where('active', '==', true));
+
+  void Promise.all([
+    getDocFromServer(settingsRef)
+      .then((snap) => {
+        settingsRaw = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+        settingsLoaded = true;
+      })
+      .catch((err) => {
+        settingsLoaded = true;
+        onError?.(err);
+      }),
+    getDocFromServer(adsRef)
+      .then((snap) => {
+        adsRaw = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+        adsConfigLoaded = true;
+      })
+      .catch((err) => {
+        adsConfigLoaded = true;
+        onError?.(err);
+      }),
+    getDocsFromServer(tasksRef)
+      .then((snap) => {
+        const next: BonusTaskItem[] = [];
+        snap.forEach((docSnap) => {
+          next.push(normalizeTaskDoc(docSnap.id, docSnap.data() as Record<string, unknown>));
+        });
+        next.sort((a, b) => a.title.localeCompare(b.title));
+        tasksList = next;
+      })
+      .catch((err) => {
+        onError?.(err);
+      }),
+  ]).then(() => {
+    emit();
+  });
+
   const unsubSettings = onSnapshot(
-    doc(db, SETTINGS_COLLECTION, SINGLETON_DOC_ID),
+    settingsRef,
     (snap) => {
+      if (snap.metadata.fromCache) return;
       settingsRaw = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       settingsLoaded = true;
       emit();
@@ -450,8 +534,9 @@ export function subscribeToAppConfig(
   );
 
   const unsubAds = onSnapshot(
-    doc(db, ADS_CONFIG_COLLECTION, SINGLETON_DOC_ID),
+    adsRef,
     (snap) => {
+      if (snap.metadata.fromCache) return;
       adsRaw = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       adsConfigLoaded = true;
       emit();
@@ -464,13 +549,10 @@ export function subscribeToAppConfig(
     }
   );
 
-  const tasksRef = includeInactiveTasks
-    ? collection(db, TASKS_COLLECTION)
-    : query(collection(db, TASKS_COLLECTION), where('active', '==', true));
-
   const unsubTasks = onSnapshot(
     tasksRef,
     (snap) => {
+      if (snap.metadata.fromCache) return;
       const next: BonusTaskItem[] = [];
       snap.forEach((docSnap) => {
         next.push(normalizeTaskDoc(docSnap.id, docSnap.data() as Record<string, unknown>));
@@ -486,6 +568,7 @@ export function subscribeToAppConfig(
   );
 
   return () => {
+    cancelled = true;
     unsubSettings();
     unsubAds();
     unsubTasks();
@@ -1393,25 +1476,35 @@ export async function fetchAllAdminSnapshot(config: EarnMoneyConfig): Promise<{
 
 export async function fetchMonetagDirectLink(): Promise<string> {
   try {
-    const res = await fetch('/api/earnmoney/ad-fallback-config');
+    const res = await fetch(`/api/earnmoney/ad-fallback-config?t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        Pragma: 'no-cache',
+      },
+    });
     if (!res.ok) return '';
     const data = (await res.json()) as { monetagDirectLink?: unknown };
-    return typeof data.monetagDirectLink === 'string' ? data.monetagDirectLink.trim() : '';
+    return typeof data.monetagDirectLink === 'string'
+      ? normalizeMonetagLink(data.monetagDirectLink)
+      : '';
   } catch (err) {
-    console.error('[AdsConfig] Failed to fetch monetagDirectLink:', err);
+    console.warn('[AdsConfig] Failed to fetch monetagDirectLink:', err);
     return '';
   }
 }
 
 export async function saveMonetagDirectLink(url: string): Promise<string> {
+  const clean = url.trim();
   const res = await fetch('/api/earnmoney/ad-fallback-config', {
     method: 'POST',
+    cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ monetagDirectLink: url.trim() }),
+    body: JSON.stringify({ monetagDirectLink: clean }),
   });
   const data = (await res.json()) as { ok?: boolean; monetagDirectLink?: string; error?: string };
   if (!res.ok) {
     throw new Error(data.error || 'Failed to save Monetag Direct Link.');
   }
-  return typeof data.monetagDirectLink === 'string' ? data.monetagDirectLink.trim() : url.trim();
+  return typeof data.monetagDirectLink === 'string' ? data.monetagDirectLink.trim() : clean;
 }
