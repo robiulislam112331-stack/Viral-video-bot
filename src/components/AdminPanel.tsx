@@ -554,15 +554,17 @@ export const AdminPanel: React.FC = () => {
 
     const unsubConfig = subscribeToAppConfig(
       true,
-      (cfg) => {
+      (cfg, meta) => {
         setCurrentConfig((prev) => ({
           ...cfg,
           monetagDirectLink: prev.monetagDirectLink ?? cfg.monetagDirectLink ?? '',
         }));
         setTasks(Array.isArray(cfg.tasks) ? cfg.tasks : []);
         if (!initialConfigPopulatedRef.current) {
-          initialConfigPopulatedRef.current = true;
           applyConfigToForm(cfg);
+          if (meta?.settingsLoaded && meta?.adsConfigLoaded) {
+            initialConfigPopulatedRef.current = true;
+          }
         } else {
           setPremiumAdsBudget(String(cfg.premiumAdsBudget ?? 100));
         }

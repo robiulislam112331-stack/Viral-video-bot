@@ -57,6 +57,16 @@ export function parseMonetagConfig(rawInput?: string): ParsedMonetagConfig {
     };
   }
 
+  const sdkOnlyMatch = raw.match(/^(show_(\d{4,16}))$/i);
+  if (sdkOnlyMatch) {
+    return {
+      mode: 'sdk',
+      srcUrl: 'https://libtl.com/sdk.js',
+      zoneId: sdkOnlyMatch[2],
+      sdkFunc: sdkOnlyMatch[1],
+    };
+  }
+
   if (/^https?:\/\//i.test(raw) && !raw.includes('<')) {
     try {
       const parsed = new URL(raw);
@@ -73,7 +83,8 @@ export function parseMonetagConfig(rawInput?: string): ParsedMonetagConfig {
   const srcMatch = raw.match(/src\s*=\s*['"]?([^'"\s>]+)['"]?/i);
 
   if (zoneMatch || sdkMatch || srcMatch) {
-    const zoneId = zoneMatch?.[1] || MONETAG_ZONE_ID;
+    const sdkZoneDigits = sdkMatch?.[1]?.match(/(\d{4,16})/)?.[1];
+    const zoneId = zoneMatch?.[1] || sdkZoneDigits || MONETAG_ZONE_ID;
     const sdkFunc = sdkMatch?.[1] || `show_${zoneId}`;
     let srcUrl = srcMatch?.[1] || 'https://libtl.com/sdk.js';
     if (srcUrl.startsWith('//')) {
@@ -157,8 +168,17 @@ function ensureMonetagSdkLoaded(parsed: ParsedMonetagConfig): Promise<void> {
     return Promise.resolve();
   }
 
-  const existing = document.querySelector(
-    `script[data-zone="${parsed.zoneId}"][data-sdk="${parsed.sdkFunc}"]`
+  const staleScripts = document.querySelectorAll<HTMLScriptElement>('script[data-sdk]');
+  staleScripts.forEach((node) => {
+    if (node.getAttribute('data-sdk') !== parsed.sdkFunc || node.dataset.loadFailed === '1') {
+      node.remove();
+    }
+  });
+
+  const existing = document.querySelector<HTMLScriptElement>(
+    parsed.zoneId
+      ? `script[data-zone="${parsed.zoneId}"][data-sdk="${parsed.sdkFunc}"]`
+      : `script[data-sdk="${parsed.sdkFunc}"]`
   );
   if (existing) {
     return new Promise((resolve) => {
@@ -176,6 +196,8 @@ function ensureMonetagSdkLoaded(parsed: ParsedMonetagConfig): Promise<void> {
       script.onload = () => window.setTimeout(resolve, 150);
       script.onerror = (err) => {
         console.error('[Monetag] SDK script load error:', err);
+        script.dataset.loadFailed = '1';
+        script.remove();
         resolve();
       };
       document.head.appendChild(script);

@@ -154,10 +154,16 @@ const EarnMoneyApp: React.FC = () => {
     document.title = `${config.botName} — USDT BEP20 Mini App`;
   }, [config.botName]);
 
+  const [adsConfigLoaded, setAdsConfigLoaded] = useState(false);
+
   // Real-time Firestore listener for Settings, Ads Config, and Active Tasks
   useEffect(() => {
     let active = true;
     let latestDirectLink = '';
+
+    const fallbackTimer = window.setTimeout(() => {
+      if (active) setAdsConfigLoaded(true);
+    }, 2500);
 
     void fetchMonetagDirectLink().then((link) => {
       latestDirectLink = link;
@@ -166,7 +172,10 @@ const EarnMoneyApp: React.FC = () => {
       }
     });
 
-    const unsubConfig = subscribeToAppConfig(false, (nextConfig) => {
+    const unsubConfig = subscribeToAppConfig(false, (nextConfig, meta) => {
+      if (active && meta?.adsConfigLoaded) {
+        setAdsConfigLoaded(true);
+      }
       setConfig({
         ...nextConfig,
         monetagDirectLink: latestDirectLink || nextConfig.monetagDirectLink || '',
@@ -174,12 +183,14 @@ const EarnMoneyApp: React.FC = () => {
     });
     return () => {
       active = false;
+      window.clearTimeout(fallbackTimer);
       unsubConfig();
     };
   }, []);
 
-  // Load Monetag Rewarded Interstitial SDK on page load
+  // Load Monetag Rewarded Interstitial SDK dynamically from saved config.monetagLink
   useEffect(() => {
+    if (!adsConfigLoaded) return;
     try {
       void preloadMonetagSdk(config.monetagLink).catch((err) => {
         console.error('[Monetag] preloadMonetagSdk rejected:', err);
@@ -187,7 +198,7 @@ const EarnMoneyApp: React.FC = () => {
     } catch (err) {
       console.error('[Monetag] preloadMonetagSdk error:', err);
     }
-  }, [config.monetagLink]);
+  }, [adsConfigLoaded, config.monetagLink]);
 
   // Persist user balance & state snapshot in localStorage on every update
   useEffect(() => {

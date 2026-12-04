@@ -20,7 +20,6 @@ interface AdMobBridge {
 interface AdWindow extends Window {
   AdMob?: AdMobBridge;
   admob?: AdMobBridge;
-  show_12394698?: () => Promise<unknown> | unknown;
   [key: string]: unknown;
 }
 
@@ -33,13 +32,10 @@ export interface AdLoadCallbacks {
   onAdRejectedAfterImpression?: (message: string) => void;
 }
 
-function getSdkFunction(win: AdWindow, sdkFunc?: string): (() => unknown) | undefined {
+function getSdkFunction(win: AdWindow, sdkFunc?: string): (() => Promise<unknown> | unknown) | undefined {
   if (!sdkFunc) return undefined;
-  if (sdkFunc === 'show_12394698') {
-    return typeof win.show_12394698 === 'function' ? win.show_12394698 : undefined;
-  }
   const fn = win[sdkFunc];
-  return typeof fn === 'function' ? (fn as () => unknown) : undefined;
+  return typeof fn === 'function' ? (fn as () => Promise<unknown> | unknown) : undefined;
 }
 
 function loadScriptStrict(parsed: ParsedMonetagConfig): Promise<boolean> {
@@ -52,8 +48,17 @@ function loadScriptStrict(parsed: ParsedMonetagConfig): Promise<boolean> {
   }
 
   try {
+    const staleScripts = document.querySelectorAll<HTMLScriptElement>('script[data-sdk]');
+    staleScripts.forEach((node) => {
+      if (node.getAttribute('data-sdk') !== parsed.sdkFunc || node.dataset.loadFailed === '1') {
+        node.remove();
+      }
+    });
+
     const existing = document.querySelector<HTMLScriptElement>(
-      `script[data-zone="${parsed.zoneId}"][data-sdk="${parsed.sdkFunc}"]`
+      parsed.zoneId
+        ? `script[data-zone="${parsed.zoneId}"][data-sdk="${parsed.sdkFunc}"]`
+        : `script[data-sdk="${parsed.sdkFunc}"]`
     );
     if (existing) {
       if (existing.dataset.loadFailed === '1') {
@@ -283,7 +288,7 @@ async function runSingleVerifiedAdAttempt(options: {
     return { loaded: true, impression: true, provider: 'DirectAd' };
   }
 
-  // 3. Monetag Rewarded Interstitial SDK mode (e.g. show_12394698)
+  // 3. Monetag Rewarded Interstitial SDK mode (reads data-zone and data-sdk dynamically from config.monetagLink)
   const parsed = parseMonetagConfig(monetagLink);
   const scriptLoaded = await loadScriptStrict(parsed);
   if (isCancelled?.()) {
@@ -291,14 +296,11 @@ async function runSingleVerifiedAdAttempt(options: {
   }
 
   const win = window as unknown as AdWindow;
-  const sdkFnName = parsed.sdkFunc || 'show_12394698';
-  const isSdkReady =
-    sdkFnName === 'show_12394698'
-      ? typeof win.show_12394698 === 'function'
-      : typeof win[sdkFnName] === 'function';
+  const sdkFnName = parsed.sdkFunc || (parsed.zoneId ? `show_${parsed.zoneId}` : '');
+  const callable = getSdkFunction(win, sdkFnName);
 
-  if (!scriptLoaded || !isSdkReady) {
-    console.error(`[Monetag] SDK function ${sdkFnName} is not loaded.`);
+  if (!scriptLoaded || !sdkFnName || typeof callable !== 'function') {
+    console.error(`[Monetag] SDK function ${sdkFnName || '(unknown)'} is not loaded.`);
     return {
       loaded: false,
       impression: false,
@@ -314,19 +316,6 @@ async function runSingleVerifiedAdAttempt(options: {
     let sdkPromise: Promise<unknown>;
 
     try {
-      const callable =
-        sdkFnName === 'show_12394698'
-          ? win.show_12394698!
-          : (win[sdkFnName] as () => Promise<unknown> | unknown);
-      if (typeof callable !== 'function') {
-        console.error(`[Monetag] ${sdkFnName} is not a function.`);
-        return {
-          loaded: false,
-          impression: false,
-          provider: 'Monetag',
-          error: NO_AD_AVAILABLE_MESSAGE,
-        };
-      }
       sdkPromise = Promise.resolve(callable());
     } catch (err) {
       console.error(`[Monetag] ${sdkFnName}() threw synchronously:`, err);

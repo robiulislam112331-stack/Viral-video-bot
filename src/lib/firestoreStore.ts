@@ -415,24 +415,35 @@ export function normalizeUserDocToEarnMoneyState(
  */
 export function subscribeToAppConfig(
   includeInactiveTasks: boolean,
-  onChange: (config: EarnMoneyConfig) => void,
+  onChange: (
+    config: EarnMoneyConfig,
+    meta?: { adsConfigLoaded: boolean; settingsLoaded: boolean }
+  ) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
   let settingsRaw: Record<string, unknown> | null = null;
   let adsRaw: Record<string, unknown> | null = null;
+  let settingsLoaded = false;
+  let adsConfigLoaded = false;
   let tasksList: BonusTaskItem[] = [];
 
   const emit = () => {
-    onChange(mergeConfigParts(settingsRaw, adsRaw, tasksList));
+    onChange(mergeConfigParts(settingsRaw, adsRaw, tasksList), {
+      adsConfigLoaded,
+      settingsLoaded,
+    });
   };
 
   const unsubSettings = onSnapshot(
     doc(db, SETTINGS_COLLECTION, SINGLETON_DOC_ID),
     (snap) => {
       settingsRaw = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      settingsLoaded = true;
       emit();
     },
     (err) => {
+      settingsLoaded = true;
+      emit();
       onError?.(err);
       handleFirestoreError(err, OperationType.GET, `${SETTINGS_COLLECTION}/${SINGLETON_DOC_ID}`);
     }
@@ -442,9 +453,12 @@ export function subscribeToAppConfig(
     doc(db, ADS_CONFIG_COLLECTION, SINGLETON_DOC_ID),
     (snap) => {
       adsRaw = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      adsConfigLoaded = true;
       emit();
     },
     (err) => {
+      adsConfigLoaded = true;
+      emit();
       onError?.(err);
       handleFirestoreError(err, OperationType.GET, `${ADS_CONFIG_COLLECTION}/${SINGLETON_DOC_ID}`);
     }

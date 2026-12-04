@@ -340,7 +340,7 @@ export const Modals: React.FC<ModalsProps> = ({
         const minSeconds = Math.max(15, Number(startData.minWatchSeconds) || 15);
         setAdSecondsLeft(minSeconds);
 
-        // Step 2: Call Monetag SDK (show_12394698), retry ONCE on failure/no-fill, then fall back to Direct Link
+        // Step 2: Call Monetag SDK (parsed dynamically from config.monetagLink), retry ONCE on failure/no-fill, then fall back to Direct Link
         let adLoadedConfirmed = false;
 
         await loadAndShowVerifiedAd({
