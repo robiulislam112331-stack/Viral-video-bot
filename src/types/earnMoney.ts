@@ -1,8 +1,9 @@
 export type EarnMoneyTab = 'home' | 'tasks' | 'refer' | 'withdraw';
 
+export type AdFlowStatus = 'idle' | 'loading' | 'ready_to_claim' | 'claiming' | 'cooldown';
+
 export type ModalType =
   | null
-  | 'ad_watch'
   | 'slots_list'
   | 'customer_service'
   | 'how_to_use'

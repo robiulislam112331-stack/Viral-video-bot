@@ -837,8 +837,239 @@ export function subscribeToUserDoc(
   );
 }
 
+export async function fetchUserDocFromServer(
+  userId: string,
+  config: EarnMoneyConfig
+): Promise<EarnMoneyState | null> {
+  const uid = sanitizeId(userId, '');
+  if (!uid) return null;
+  const userPath = `${USERS_COLLECTION}/${uid}`;
+  const userRef = doc(db, USERS_COLLECTION, uid);
+  try {
+    const snap = await getDocFromServer(userRef);
+    if (!snap.exists()) return null;
+    return normalizeUserDocToEarnMoneyState(uid, snap.data() as Record<string, unknown>, config);
+  } catch (error) {
+    console.warn('[Firestore] Server reload failed, falling back to getDoc:', userPath, error);
+    try {
+      const snap = await getDoc(userRef);
+      if (!snap.exists()) return null;
+      return normalizeUserDocToEarnMoneyState(uid, snap.data() as Record<string, unknown>, config);
+    } catch {
+      return null;
+    }
+  }
+}
+
 /**
- * Updates user balance & dailyAdCount immediately in Firestore using updateDoc + increment.
+ * Atomically credits user balance in Firestore using runTransaction(db, ...),
+ * reading the authoritative rewardAmount from Admin Panel settings (ads_config/app)
+ * whenever available, and adhering strictly to firestore.rules.
+ */
+export async function addBalance(
+  userId: string,
+  rewardAmount: number,
+  options?: {
+    slotId?: number;
+    currentState?: EarnMoneyState;
+    config?: EarnMoneyConfig;
+  }
+): Promise<{
+  previousBalance: number;
+  newBalance: number;
+  creditedAmount: number;
+  slotId: number;
+}> {
+  const uid = sanitizeId(userId, '');
+  if (!uid) {
+    throw new Error('Valid userId is required for addBalance.');
+  }
+
+  const userPath = `${USERS_COLLECTION}/${uid}`;
+  const userRef = doc(db, USERS_COLLECTION, uid);
+  const adsRef = doc(db, ADS_CONFIG_COLLECTION, SINGLETON_DOC_ID);
+  const nowIso = new Date().toISOString();
+  const today = getTodayDateString();
+
+  // Always check latest Admin Panel settings (ads_config/app) for authoritative perAdViewReward
+  let effectiveReward = Number.isFinite(rewardAmount) && rewardAmount > 0 ? rewardAmount : 0;
+  let dailyLimit = Math.max(
+    1,
+    Number(options?.config?.dailyAdsLimitPerUser) ||
+      Number(options?.currentState?.dailyAdsTotal) ||
+      DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser
+  );
+
+  try {
+    const adsSnap = await getDocFromServer(adsRef);
+    if (adsSnap.exists()) {
+      const adsData = adsSnap.data() as Record<string, unknown>;
+      const enabled = adsData.premiumAdsEnabled !== false;
+      const budget = numOr(adsData.premiumAdsBudget, 0, 0);
+      const adminViewReward = numOr(adsData.perAdViewReward, effectiveReward, 0);
+      const adminDailyLimit = Math.max(
+        1,
+        Math.floor(numOr(adsData.dailyAdsLimitPerUser, dailyLimit, 1))
+      );
+      dailyLimit = adminDailyLimit;
+
+      if (!enabled || budget <= 0) {
+        throw new Error('Premium Ads Slot Empty');
+      }
+      effectiveReward = Math.min(adminViewReward, budget);
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message === 'Premium Ads Slot Empty') {
+      throw err;
+    }
+    console.warn('[Monetag] Could not refresh ads_config/app before transaction, using current config:', err);
+  }
+
+  const safeReward = Number(Math.min(10, Math.max(0, effectiveReward)).toFixed(4));
+  if (safeReward <= 0) {
+    throw new Error('Reward amount is 0 in Admin Panel settings.');
+  }
+
+  try {
+    // Ensure user document exists & midnight reset has been applied before balance transaction
+    const preSnap = await getDocFromServer(userRef).catch(() => getDoc(userRef));
+    if (!preSnap.exists()) {
+      const fallbackCfg = options?.config || DEFAULT_EARNMONEY_CONFIG;
+      await ensureUserDocInFirestore(
+        {
+          id: uid,
+          name: options?.currentState?.userName || `User ${uid}`,
+          firstName: options?.currentState?.firstName,
+          lastName: options?.currentState?.lastName,
+          username: options?.currentState?.username,
+          avatarUrl: options?.currentState?.userAvatar || '',
+          isTelegramUser: Boolean(options?.currentState?.isTelegramUser),
+          referrerId: options?.currentState?.referredBy,
+        },
+        fallbackCfg
+      );
+    } else {
+      const preData = preSnap.data() as Record<string, unknown>;
+      if (preData.isBlocked === true) {
+        throw new Error('Account is blocked.');
+      }
+      if (preData.lastResetDate !== today) {
+        await updateDoc(userRef, {
+          dailyAdCount: 0,
+          adSlotClaims: {},
+          lastResetDate: today,
+          lastActiveAt: nowIso,
+        });
+      }
+    }
+
+    const txResult = await runTransaction(db, async (transaction) => {
+      const userSnap = await transaction.get(userRef);
+      if (!userSnap.exists()) {
+        throw new Error(`User document ${userPath} not found in Firestore.`);
+      }
+
+      const data = userSnap.data() as Record<string, unknown>;
+      if (data.isBlocked === true) {
+        throw new Error('Account is blocked.');
+      }
+
+      const currBalance = numOr(data.balance, 0, 0);
+      const currTotalIncome = numOr(data.totalIncome, 0, 0);
+      const currDailyAdCount = Math.floor(numOr(data.dailyAdCount, 0, 0));
+      const currAdsWatchedTotal = Math.floor(numOr(data.adsWatchedTotal, 0, 0));
+
+      if (currDailyAdCount >= dailyLimit) {
+        throw new Error(`Daily ${dailyLimit} ad slots already completed.`);
+      }
+
+      const existingClaims =
+        data.adSlotClaims && typeof data.adSlotClaims === 'object'
+          ? { ...(data.adSlotClaims as Record<string, AdSlotClaimRecord>) }
+          : {};
+
+      let resolvedSlotId = Math.min(
+        dailyLimit,
+        Math.max(1, Math.floor(options?.slotId ?? currDailyAdCount + 1))
+      );
+      if (existingClaims[String(resolvedSlotId)]?.view_reward_claimed) {
+        resolvedSlotId = Math.min(dailyLimit, currDailyAdCount + 1);
+      }
+
+      const nextClaim: AdSlotClaimRecord = {
+        user_id: uid,
+        slot_id: resolvedSlotId,
+        view_reward_claimed: true,
+        click_bonus_claimed: Boolean(existingClaims[String(resolvedSlotId)]?.click_bonus_claimed),
+        updated_at: nowIso,
+      };
+      existingClaims[String(resolvedSlotId)] = nextClaim;
+
+      const nextBalance = Number((currBalance + safeReward).toFixed(4));
+      const nextTotalIncome = Number((currTotalIncome + safeReward).toFixed(4));
+
+      transaction.update(userRef, {
+        balance: nextBalance,
+        totalIncome: nextTotalIncome,
+        dailyAdCount: currDailyAdCount + 1,
+        adsWatchedTotal: currAdsWatchedTotal + 1,
+        adSlotClaims: existingClaims,
+        lastActiveAt: nowIso,
+      });
+
+      return {
+        previousBalance: currBalance,
+        newBalance: nextBalance,
+        creditedAmount: safeReward,
+        slotId: resolvedSlotId,
+        nextAdsWatchedTotal: currAdsWatchedTotal + 1,
+      };
+    });
+
+    console.log('[Monetag] Firestore updated (transaction committed):', {
+      userId: uid,
+      previousBalance: txResult.previousBalance,
+      newBalance: txResult.newBalance,
+      creditedAmount: txResult.creditedAmount,
+      slotId: txResult.slotId,
+    });
+
+    // Non-blocking budget decrement & referrer progress sync
+    try {
+      const adsSnap = await getDocFromServer(adsRef);
+      if (adsSnap.exists()) {
+        const currBudget = numOr(adsSnap.data().premiumAdsBudget, 0, 0);
+        const nextBudget = Math.max(0, Number((currBudget - txResult.creditedAmount).toFixed(4)));
+        await updateDoc(adsRef, {
+          premiumAdsBudget: nextBudget,
+          updatedAt: nowIso,
+        });
+      }
+    } catch (budgetErr) {
+      console.warn('[Monetag] Non-fatal ads_config budget update skipped:', budgetErr);
+    }
+
+    if (options?.currentState && options?.config) {
+      const updatedState: EarnMoneyState = {
+        ...options.currentState,
+        adsWatchedTotal: txResult.nextAdsWatchedTotal,
+      };
+      await syncReferrerProgressInFirestore(updatedState, options.config);
+    }
+
+    return {
+      previousBalance: txResult.previousBalance,
+      newBalance: txResult.newBalance,
+      creditedAmount: txResult.creditedAmount,
+      slotId: txResult.slotId,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, userPath);
+  }
+}
+
+/**
+ * Updates user balance & dailyAdCount atomically in Firestore using addBalance transaction.
  */
 export async function claimAdSlotInFirestore(params: {
   userId: string;
@@ -847,59 +1078,17 @@ export async function claimAdSlotInFirestore(params: {
   reward: number;
   currentState: EarnMoneyState;
   config: EarnMoneyConfig;
-}): Promise<void> {
-  const { userId, mode, slotId, reward, currentState, config } = params;
-  const uid = sanitizeId(userId, '');
-  const userPath = `${USERS_COLLECTION}/${uid}`;
-  const userRef = doc(db, USERS_COLLECTION, uid);
-  const nowIso = new Date().toISOString();
-  const safeReward = Number(Math.min(10, Math.max(0, reward)).toFixed(4));
-  if (safeReward <= 0) return;
-
-  const prevClaim = currentState.adSlotClaims?.[String(slotId)];
-  const nextClaim: AdSlotClaimRecord = {
-    user_id: uid,
-    slot_id: slotId,
-    view_reward_claimed: mode === 'view' ? true : Boolean(prevClaim?.view_reward_claimed),
-    click_bonus_claimed: mode === 'click' ? true : Boolean(prevClaim?.click_bonus_claimed),
-    updated_at: nowIso,
-  };
-
-  try {
-    const updatePayload: Record<string, unknown> = {
-      balance: increment(safeReward),
-      totalIncome: increment(safeReward),
-      [`adSlotClaims.${slotId}`]: nextClaim,
-      lastActiveAt: nowIso,
-    };
-    if (mode === 'view') {
-      updatePayload.dailyAdCount = increment(1);
-      updatePayload.adsWatchedTotal = increment(1);
-    }
-
-    await updateDoc(userRef, updatePayload);
-
-    // Decrement remaining ads budget cleanly without going negative
-    const adsRef = doc(db, ADS_CONFIG_COLLECTION, SINGLETON_DOC_ID);
-    const adsSnap = await getDoc(adsRef);
-    if (adsSnap.exists()) {
-      const currBudget = numOr(adsSnap.data().premiumAdsBudget, 0, 0);
-      const nextBudget = Math.max(0, Number((currBudget - safeReward).toFixed(4)));
-      await updateDoc(adsRef, {
-        premiumAdsBudget: nextBudget,
-        updatedAt: nowIso,
-      });
-    }
-
-    const updatedState: EarnMoneyState = {
-      ...currentState,
-      adsWatchedTotal:
-        mode === 'view' ? currentState.adsWatchedTotal + 1 : currentState.adsWatchedTotal,
-    };
-    await syncReferrerProgressInFirestore(updatedState, config);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, userPath);
-  }
+}): Promise<{
+  previousBalance: number;
+  newBalance: number;
+  creditedAmount: number;
+  slotId: number;
+}> {
+  return addBalance(params.userId, params.reward, {
+    slotId: params.slotId,
+    currentState: params.currentState,
+    config: params.config,
+  });
 }
 
 export async function completeTaskInFirestore(params: {

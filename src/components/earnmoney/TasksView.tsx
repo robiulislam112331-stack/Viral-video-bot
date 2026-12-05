@@ -1,5 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, Flame, PlayCircle, PlusCircle, ShieldCheck } from 'lucide-react';
+import {
+  CheckCircle2,
+  Clock,
+  Flame,
+  Loader2,
+  PlayCircle,
+  PlusCircle,
+  ShieldCheck,
+} from 'lucide-react';
 import {
   formatCooldownRemaining,
   getTaskRemainingCooldownMs,
@@ -7,15 +15,22 @@ import {
   normalizeTaskType,
 } from '../../data/defaultEarnMoneyState';
 import type {
+  AdFlowStatus,
   BonusTaskItem,
   EarnMoneyConfig,
   EarnMoneyState,
   ModalType,
 } from '../../types/earnMoney';
+import { formatAdCooldownTimer, NO_AD_AVAILABLE_MESSAGE } from '../../utils/adVerification';
 
 interface TasksViewProps {
   state: EarnMoneyState;
   config: EarnMoneyConfig;
+  adFlowStatus: AdFlowStatus;
+  adCooldownRemaining: number;
+  adReadySlotId: number | null;
+  onStartAd: (slotId?: number) => void;
+  onClaimAd: () => void;
   onOpenModal: (modal: ModalType) => void;
   onCompleteBonusTask: (task: BonusTaskItem) => void;
 }
@@ -23,6 +38,11 @@ interface TasksViewProps {
 export const TasksView: React.FC<TasksViewProps> = ({
   state,
   config,
+  adFlowStatus,
+  adCooldownRemaining,
+  adReadySlotId,
+  onStartAd,
+  onClaimAd,
   onOpenModal,
   onCompleteBonusTask,
 }) => {
@@ -50,9 +70,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
     Number(config.dailyAdsLimitPerUser) || Number(state.dailyAdsTotal) || 1
   );
   const completedCount = Math.min(dailyTotal, state.dailyAdsCompleted || 0);
+  const nextSlot = Math.min(dailyTotal, completedCount + 1);
+  const limitReached = completedCount >= dailyTotal;
   const dailyCeiling = Number((dailyTotal * (Number(config.perAdViewReward) || 0)).toFixed(4));
   const progressPct = Math.min(100, Math.round((completedCount / dailyTotal) * 100));
   const adsSlotEmpty = !config.premiumAdsEnabled || config.premiumAdsBudget <= 0;
+  const inCooldown = adFlowStatus === 'cooldown' || adCooldownRemaining > 0;
 
   return (
     <div className="space-y-5">
@@ -99,16 +122,70 @@ export const TasksView: React.FC<TasksViewProps> = ({
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-          <button
-            type="button"
-            disabled={adsSlotEmpty}
-            onClick={() => onOpenModal('ad_watch')}
-            className="mf-btn-green-3d flex min-h-[46px] items-center justify-center px-4 py-2.5 text-sm font-extrabold sm:col-span-2 disabled:opacity-50"
-          >
-            {adsSlotEmpty
-              ? 'Premium Ads Slot Empty'
-              : `Verify to Start (Slot #${Math.min(dailyTotal, completedCount + 1)})`}
-          </button>
+          {adsSlotEmpty ? (
+            <button
+              type="button"
+              disabled
+              className="mf-btn-green-3d flex min-h-[46px] items-center justify-center px-4 py-2.5 text-sm font-extrabold sm:col-span-2 disabled:opacity-50"
+            >
+              Premium Ads Slot Empty
+            </button>
+          ) : limitReached ? (
+            <button
+              type="button"
+              disabled
+              className="mf-btn-green-3d flex min-h-[46px] items-center justify-center px-4 py-2.5 text-sm font-extrabold sm:col-span-2 disabled:opacity-50"
+            >
+              All Slots Completed
+            </button>
+          ) : adFlowStatus === 'ready_to_claim' ? (
+            <button
+              type="button"
+              onClick={onClaimAd}
+              className="mf-btn-green-3d flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold sm:col-span-2"
+            >
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>
+                Claim +{config.perAdViewReward.toFixed(4)} USDT
+                {adReadySlotId ? ` (#${adReadySlotId})` : ''}
+              </span>
+            </button>
+          ) : adFlowStatus === 'claiming' ? (
+            <button
+              type="button"
+              disabled
+              className="mf-btn-green-3d flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold sm:col-span-2 disabled:opacity-70"
+            >
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Claiming Reward...</span>
+            </button>
+          ) : adFlowStatus === 'loading' ? (
+            <button
+              type="button"
+              disabled
+              className="mf-btn-green-3d flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold sm:col-span-2 disabled:opacity-75"
+            >
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Loading Ad...</span>
+            </button>
+          ) : inCooldown ? (
+            <button
+              type="button"
+              disabled
+              className="flex min-h-[46px] cursor-not-allowed items-center justify-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-extrabold text-amber-800 sm:col-span-2 tabular-nums"
+            >
+              <Clock className="h-4 w-4 shrink-0" />
+              <span>Wait {formatAdCooldownTimer(adCooldownRemaining)}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onStartAd(nextSlot)}
+              className="mf-btn-green-3d flex min-h-[46px] items-center justify-center px-4 py-2.5 text-sm font-extrabold sm:col-span-2"
+            >
+              Start {nextSlot}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onOpenModal('slots_list')}
@@ -117,6 +194,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
             View All Slots
           </button>
         </div>
+
+        {inCooldown && (
+          <p className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-bold text-amber-800">
+            {NO_AD_AVAILABLE_MESSAGE} ({formatAdCooldownTimer(adCooldownRemaining)})
+          </p>
+        )}
       </section>
 
       {/* BONUS TASKS Section */}

@@ -15,12 +15,17 @@ import {
   formatReferralLink,
   isReferActivationComplete,
 } from '../../data/defaultEarnMoneyState';
-import type { EarnMoneyConfig, EarnMoneyState, ModalType } from '../../types/earnMoney';
+import type { AdFlowStatus, EarnMoneyConfig, EarnMoneyState, ModalType } from '../../types/earnMoney';
+import { formatAdCooldownTimer, NO_AD_AVAILABLE_MESSAGE } from '../../utils/adVerification';
 import { openExternalTelegramLink } from '../../utils/telegram';
 
 interface ReferViewProps {
   state: EarnMoneyState;
   config: EarnMoneyConfig;
+  adFlowStatus: AdFlowStatus;
+  adCooldownRemaining: number;
+  onStartAd: (slotId?: number) => void;
+  onClaimAd: () => void;
   onCopyInviteLink: () => void;
   onJoinChannel: (channel: 'waincomesite' | 'premiumapps') => void;
   onVerifyActivate: () => void;
@@ -32,10 +37,13 @@ type ReferralFilter = 'all' | 'active' | 'pending';
 export const ReferView: React.FC<ReferViewProps> = ({
   state,
   config,
+  adFlowStatus,
+  adCooldownRemaining,
+  onStartAd,
+  onClaimAd,
   onCopyInviteLink,
   onJoinChannel,
   onVerifyActivate,
-  onOpenModal,
 }) => {
   const [filter, setFilter] = useState<ReferralFilter>('all');
   const [copied, setCopied] = useState(false);
@@ -295,12 +303,29 @@ export const ReferView: React.FC<ReferViewProps> = ({
             {minAds > 0 && (
               <button
                 type="button"
-                onClick={() => onOpenModal('ad_watch')}
-                className="flex w-full items-center justify-between rounded-2xl bg-[#F6F8FA] px-3.5 py-2.5 text-left transition-colors hover:bg-emerald-50/60"
+                disabled={adFlowStatus === 'loading' || adFlowStatus === 'claiming' || adCooldownRemaining > 0}
+                onClick={() => {
+                  if (adFlowStatus === 'ready_to_claim') {
+                    onClaimAd();
+                  } else {
+                    onStartAd();
+                  }
+                }}
+                className="flex w-full items-center justify-between rounded-2xl bg-[#F6F8FA] px-3.5 py-2.5 text-left transition-colors hover:bg-emerald-50/60 disabled:opacity-75"
               >
                 <span className="flex items-center gap-2.5 text-xs font-bold text-[#111827]">
                   <Tv className="h-4 w-4 text-[#00944A]" />
-                  <span>Watch {minAds} Ads</span>
+                  <span>
+                    {adFlowStatus === 'loading'
+                      ? 'Loading Ad...'
+                      : adFlowStatus === 'ready_to_claim'
+                        ? `Claim +${config.perAdViewReward.toFixed(4)} USDT`
+                        : adFlowStatus === 'claiming'
+                          ? 'Claiming Reward...'
+                          : adCooldownRemaining > 0
+                            ? `${NO_AD_AVAILABLE_MESSAGE} (${formatAdCooldownTimer(adCooldownRemaining)})`
+                            : `Watch ${minAds} Ads`}
+                  </span>
                 </span>
                 <span className="font-mono text-xs font-extrabold text-[#00944A] tabular-nums">
                   {Math.min(minAds, adsDone)}/{minAds}

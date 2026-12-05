@@ -20,24 +20,33 @@ import {
 } from './data/defaultEarnMoneyState';
 import {
   activateReferInFirestore,
+  addBalance,
   addCustomTaskInFirestore,
-  claimAdSlotInFirestore,
   completeTaskInFirestore,
   ensureUserDocInFirestore,
   fetchAppConfigFromServer,
+  fetchUserDocFromServer,
   markChannelJoinedInFirestore,
   submitWithdrawInFirestore,
   subscribeToAppConfig,
   subscribeToUserDoc,
 } from './lib/firestoreStore';
 import type {
+  AdFlowStatus,
   BonusTaskItem,
   EarnMoneyConfig,
   EarnMoneyState,
   EarnMoneyTab,
   ModalType,
 } from './types/earnMoney';
-import { NO_AD_AVAILABLE_MESSAGE } from './utils/adVerification';
+import {
+  AD_COOLDOWN_SECONDS,
+  getAdCooldownRemainingSeconds,
+  invokeMonetagRewardedAd,
+  isMonetagAdInFlight,
+  NO_AD_AVAILABLE_MESSAGE,
+  startAdCooldown,
+} from './utils/adVerification';
 import {
   initTelegramWebApp,
   openExternalTelegramLink,
@@ -123,7 +132,13 @@ const EarnMoneyApp: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<EarnMoneyTab>('home');
   const [activeModal, setActiveModal] = useState<ModalType>(null);
-  const [activeAdSlotId, setActiveAdSlotId] = useState<number>(1);
+  const [adFlowStatus, setAdFlowStatus] = useState<AdFlowStatus>(() =>
+    getAdCooldownRemainingSeconds() > 0 ? 'cooldown' : 'idle'
+  );
+  const [adCooldownRemaining, setAdCooldownRemaining] = useState<number>(() =>
+    getAdCooldownRemainingSeconds()
+  );
+  const [adReadySlotId, setAdReadySlotId] = useState<number | null>(null);
   const [showHomeInterstitial, setShowHomeInterstitial] = useState(false);
   const [homeAdTriggerCount, setHomeAdTriggerCount] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -136,6 +151,9 @@ const EarnMoneyApp: React.FC = () => {
   const stateRef = useRef<EarnMoneyState>(state);
   stateRef.current = state;
   const userEnsuredRef = useRef(false);
+  const startAdLockRef = useRef(false);
+  const claimAdLockRef = useRef(false);
+  const verifiedWatchTokenRef = useRef<{ nonce: string; slotId: number } | null>(null);
 
   const isMaintenanceAdmin = Boolean(
     config.maintenanceAdminId?.trim() && tgUser.id === config.maintenanceAdminId.trim()
@@ -231,6 +249,20 @@ const EarnMoneyApp: React.FC = () => {
   }, [tgUser.id, tgUser.name, tgUser.avatarUrl, config]);
 
   useEffect(() => {
+    if (adFlowStatus !== 'cooldown') return;
+    const syncTimer = () => {
+      const secs = getAdCooldownRemainingSeconds();
+      setAdCooldownRemaining(secs);
+      if (secs <= 0 && !verifiedWatchTokenRef.current) {
+        setAdFlowStatus('idle');
+      }
+    };
+    syncTimer();
+    const intervalId = window.setInterval(syncTimer, 500);
+    return () => window.clearInterval(intervalId);
+  }, [adFlowStatus]);
+
+  useEffect(() => {
     if (activeTab === 'withdraw' && scrollHistoryQueued) {
       setScrollHistoryQueued(false);
       window.setTimeout(() => {
@@ -260,108 +292,195 @@ const EarnMoneyApp: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleOpenModal = useCallback((modal: ModalType, slotId?: number) => {
-    if (modal === 'ad_watch') {
-      const latestConfig = configRef.current;
-      const latestState = stateRef.current;
-      const dailyLimit = Math.max(
-        1,
-        Number(latestConfig.dailyAdsLimitPerUser) ||
-          Number(latestState.dailyAdsTotal) ||
-          DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser
-      );
-      const nextSlot = Math.min(
-        dailyLimit,
-        Math.max(1, slotId ?? latestState.nextSlotNumber ?? latestState.dailyAdsCompleted + 1)
-      );
-      setActiveAdSlotId(nextSlot);
-    }
+  const handleOpenModal = useCallback((modal: ModalType) => {
     setActiveModal(modal);
   }, []);
 
-  const handleClaimAdSlot = useCallback(
-    async (
-      _mode: 'view' = 'view',
-      slotId?: number,
-      sessionProof?: { sessionId: string; adSessionToken: string }
-    ): Promise<boolean> => {
+  const handleStartAd = useCallback(
+    (slotId?: number) => {
+      if (
+        startAdLockRef.current ||
+        claimAdLockRef.current ||
+        isMonetagAdInFlight() ||
+        verifiedWatchTokenRef.current
+      ) {
+        return;
+      }
+
       const latestConfig = configRef.current;
       const latestState = stateRef.current;
 
       if (!latestConfig.premiumAdsEnabled || latestConfig.premiumAdsBudget <= 0) {
         notify('Premium Ads Slot Empty');
-        return false;
+        return;
       }
-      if (!sessionProof?.sessionId || !sessionProof?.adSessionToken) {
-        notify(NO_AD_AVAILABLE_MESSAGE);
-        return false;
-      }
+
       const dailyLimit = Math.max(
         1,
         Number(latestConfig.dailyAdsLimitPerUser) ||
           Number(latestState.dailyAdsTotal) ||
           DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser
       );
-      const targetSlot =
-        slotId ?? Math.min(dailyLimit, (latestState.dailyAdsCompleted || 0) + 1);
-      const existingClaim = latestState.adSlotClaims?.[String(targetSlot)];
-
-      if (existingClaim?.view_reward_claimed) {
-        notify(`View reward already claimed for Slot #${targetSlot}.`);
-        return true;
-      }
       if (latestState.dailyAdsCompleted >= dailyLimit) {
         notify(`Daily ${dailyLimit} ad slots already completed.`);
-        return false;
+        return;
       }
 
-      const reward = Number(
-        Math.min(latestConfig.perAdViewReward, latestConfig.premiumAdsBudget).toFixed(4)
+      const remainingCooldown = getAdCooldownRemainingSeconds();
+      if (remainingCooldown > 0) {
+        setAdCooldownRemaining(remainingCooldown);
+        setAdFlowStatus('cooldown');
+        notify(NO_AD_AVAILABLE_MESSAGE);
+        return;
+      }
+
+      const targetSlot = Math.min(
+        dailyLimit,
+        Math.max(1, slotId ?? latestState.nextSlotNumber ?? (latestState.dailyAdsCompleted || 0) + 1)
       );
-      if (reward <= 0) {
-        notify('Premium Ads Slot Empty');
-        return false;
-      }
 
-      try {
-        // Step 1: Server-side HMAC ad session verification
-        const res = await fetch('/api/earnmoney/ad-session/verify-claim', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            uid: latestState.userId,
-            mode: 'view',
+      startAdLockRef.current = true;
+      verifiedWatchTokenRef.current = null;
+      setAdReadySlotId(null);
+      setAdFlowStatus('loading');
+
+      console.log('[Monetag] Ad started (Start clicked)', {
+        userId: latestState.userId,
+        slotId: targetSlot,
+        rewardAmount: latestConfig.perAdViewReward,
+      });
+
+      invokeMonetagRewardedAd()
+        .then(() => {
+          console.log('[Monetag] Ad completed (.then callback triggered) — showing Claim button', {
+            userId: latestState.userId,
             slotId: targetSlot,
-            sessionId: sessionProof.sessionId,
-            adSessionToken: sessionProof.adSessionToken,
-          }),
+          });
+          verifiedWatchTokenRef.current = {
+            nonce: `watch_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+            slotId: targetSlot,
+          };
+          setAdReadySlotId(targetSlot);
+          setAdCooldownRemaining(0);
+          setAdFlowStatus('ready_to_claim');
+        })
+        .catch((err) => {
+          console.warn(
+            '[Monetag] Ad failed or No Ad Available:',
+            err instanceof Error ? err.message : err
+          );
+          verifiedWatchTokenRef.current = null;
+          setAdReadySlotId(null);
+          if (getAdCooldownRemainingSeconds() <= 0) {
+            startAdCooldown(AD_COOLDOWN_SECONDS);
+          }
+          setAdCooldownRemaining(Math.max(1, getAdCooldownRemainingSeconds()));
+          setAdFlowStatus('cooldown');
+          notify(NO_AD_AVAILABLE_MESSAGE);
+        })
+        .finally(() => {
+          startAdLockRef.current = false;
         });
-        const data = (await res.json()) as { verified?: boolean; error?: string };
-        if (!res.ok || !data.verified) {
-          notify(data.error || NO_AD_AVAILABLE_MESSAGE);
-          return false;
-        }
-
-        // Step 2: Persist immediately to Firestore via updateDoc + increment
-        await claimAdSlotInFirestore({
-          userId: latestState.userId,
-          mode: 'view',
-          slotId: targetSlot,
-          reward,
-          currentState: latestState,
-          config: latestConfig,
-        });
-
-        notify(`+${reward.toFixed(4)} USDT added to your balance!`);
-        return true;
-      } catch (err) {
-        console.error('[Monetag] Verify ad claim error:', err);
-        notify('Unable to verify ad claim. Please try again.');
-        return false;
-      }
     },
     [notify]
   );
+
+  const handleClaimAd = useCallback(async () => {
+    const watchProof = verifiedWatchTokenRef.current;
+    if (!watchProof || claimAdLockRef.current) {
+      return;
+    }
+
+    const latestConfig = configRef.current;
+    const latestState = stateRef.current;
+
+    if (!latestConfig.premiumAdsEnabled || latestConfig.premiumAdsBudget <= 0) {
+      verifiedWatchTokenRef.current = null;
+      setAdReadySlotId(null);
+      setAdFlowStatus('idle');
+      notify('Premium Ads Slot Empty');
+      return;
+    }
+
+    const dailyLimit = Math.max(
+      1,
+      Number(latestConfig.dailyAdsLimitPerUser) ||
+        Number(latestState.dailyAdsTotal) ||
+        DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser
+    );
+    if (latestState.dailyAdsCompleted >= dailyLimit) {
+      verifiedWatchTokenRef.current = null;
+      setAdReadySlotId(null);
+      setAdFlowStatus('idle');
+      notify(`Daily ${dailyLimit} ad slots already completed.`);
+      return;
+    }
+
+    const rewardAmount = Number(
+      Math.min(latestConfig.perAdViewReward, latestConfig.premiumAdsBudget).toFixed(4)
+    );
+    if (rewardAmount <= 0) {
+      console.warn('[Monetag] Reward skipped: rewardAmount <= 0 in Admin Panel settings');
+      verifiedWatchTokenRef.current = null;
+      setAdReadySlotId(null);
+      setAdFlowStatus('idle');
+      notify('Premium Ads Slot Empty');
+      return;
+    }
+
+    claimAdLockRef.current = true;
+    setAdFlowStatus('claiming');
+
+    try {
+      console.log('[Monetag] Reward function called (Claim clicked): addBalance', {
+        userId: latestState.userId,
+        rewardAmount,
+        slotId: watchProof.slotId,
+      });
+
+      const txResult = await addBalance(latestState.userId, rewardAmount, {
+        slotId: watchProof.slotId,
+        currentState: latestState,
+        config: latestConfig,
+      });
+
+      console.log('[Monetag] Firestore updated successfully:', txResult);
+
+      const reloadedState = await fetchUserDocFromServer(latestState.userId, latestConfig);
+      if (reloadedState) {
+        setState(reloadedState);
+        console.log('[Monetag] Balance reloaded from Firestore:', {
+          userId: reloadedState.userId,
+          balance: reloadedState.totalBalance,
+        });
+      } else {
+        setState((prev) => ({
+          ...prev,
+          balance: txResult.newBalance,
+          totalBalance: txResult.newBalance,
+          totalIncome: Number((prev.totalIncome + txResult.creditedAmount).toFixed(4)),
+          dailyAdsCompleted: Math.min(dailyLimit, (prev.dailyAdsCompleted || 0) + 1),
+          dailyAdCount: (prev.dailyAdCount || 0) + 1,
+          adsWatchedTotal: (prev.adsWatchedTotal || 0) + 1,
+        }));
+      }
+
+      verifiedWatchTokenRef.current = null;
+      setAdReadySlotId(null);
+      setAdFlowStatus('idle');
+      notify(`Reward Added! +${txResult.creditedAmount.toFixed(4)} USDT`);
+    } catch (err) {
+      console.error('[Monetag] Firestore addBalance transaction failed:', err);
+      setAdFlowStatus('ready_to_claim');
+      notify(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to credit reward. Please try again.'
+      );
+    } finally {
+      claimAdLockRef.current = false;
+    }
+  }, [notify]);
 
   const handleCompleteBonusTask = (task: BonusTaskItem) => {
     const now = Date.now();
@@ -671,6 +790,11 @@ const EarnMoneyApp: React.FC = () => {
           <HomeView
             state={state}
             config={config}
+            adFlowStatus={adFlowStatus}
+            adCooldownRemaining={adCooldownRemaining}
+            adReadySlotId={adReadySlotId}
+            onStartAd={handleStartAd}
+            onClaimAd={handleClaimAd}
             onNavigateTab={handleNavigateTab}
             onOpenModal={handleOpenModal}
           />
@@ -680,6 +804,11 @@ const EarnMoneyApp: React.FC = () => {
           <TasksView
             state={state}
             config={config}
+            adFlowStatus={adFlowStatus}
+            adCooldownRemaining={adCooldownRemaining}
+            adReadySlotId={adReadySlotId}
+            onStartAd={handleStartAd}
+            onClaimAd={handleClaimAd}
             onOpenModal={handleOpenModal}
             onCompleteBonusTask={handleCompleteBonusTask}
           />
@@ -689,6 +818,10 @@ const EarnMoneyApp: React.FC = () => {
           <ReferView
             state={state}
             config={config}
+            adFlowStatus={adFlowStatus}
+            adCooldownRemaining={adCooldownRemaining}
+            onStartAd={handleStartAd}
+            onClaimAd={handleClaimAd}
             onCopyInviteLink={handleCopyInviteLink}
             onJoinChannel={handleJoinChannel}
             onVerifyActivate={handleVerifyActivate}
@@ -709,15 +842,12 @@ const EarnMoneyApp: React.FC = () => {
 
       <Modals
         activeModal={activeModal}
-        activeSlotId={activeAdSlotId}
-        isTelegramUser={tgUser.isTelegramUser}
         state={state}
         config={config}
         onClose={() => {
           setActiveModal(null);
         }}
-        onClaimAdSlot={handleClaimAdSlot}
-        onSelectAdSlot={(slotId) => handleOpenModal('ad_watch', slotId)}
+        onStartAd={handleStartAd}
         onAddTask={handleAddTask}
         onNavigateTab={handleNavigateTab}
         onOpenModal={handleOpenModal}

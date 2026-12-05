@@ -2,18 +2,33 @@ import React from 'react';
 import {
   ArrowRight,
   BookOpen,
+  CheckCircle2,
   ChevronRight,
+  Clock,
   Flame,
   Headphones,
   History,
+  Loader2,
   PlayCircle,
   Users,
 } from 'lucide-react';
-import type { EarnMoneyConfig, EarnMoneyState, EarnMoneyTab, ModalType } from '../../types/earnMoney';
+import type {
+  AdFlowStatus,
+  EarnMoneyConfig,
+  EarnMoneyState,
+  EarnMoneyTab,
+  ModalType,
+} from '../../types/earnMoney';
+import { formatAdCooldownTimer, NO_AD_AVAILABLE_MESSAGE } from '../../utils/adVerification';
 
 interface HomeViewProps {
   state: EarnMoneyState;
   config: EarnMoneyConfig;
+  adFlowStatus: AdFlowStatus;
+  adCooldownRemaining: number;
+  adReadySlotId: number | null;
+  onStartAd: (slotId?: number) => void;
+  onClaimAd: () => void;
   onNavigateTab: (tab: EarnMoneyTab, scrollToHistory?: boolean) => void;
   onOpenModal: (modal: ModalType) => void;
 }
@@ -21,6 +36,11 @@ interface HomeViewProps {
 export const HomeView: React.FC<HomeViewProps> = ({
   state,
   config,
+  adFlowStatus,
+  adCooldownRemaining,
+  adReadySlotId,
+  onStartAd,
+  onClaimAd,
   onNavigateTab,
   onOpenModal,
 }) => {
@@ -29,9 +49,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
     Number(config.dailyAdsLimitPerUser) || Number(state.dailyAdsTotal) || 1
   );
   const completedCount = Math.min(dailyTotal, state.dailyAdsCompleted || 0);
+  const nextSlot = Math.min(dailyTotal, completedCount + 1);
+  const limitReached = completedCount >= dailyTotal;
   const dailyCeiling = Number((dailyTotal * (Number(config.perAdViewReward) || 0)).toFixed(4));
   const progressPct = Math.min(100, Math.round((completedCount / dailyTotal) * 100));
   const adsSlotEmpty = !config.premiumAdsEnabled || config.premiumAdsBudget <= 0;
+  const inCooldown = adFlowStatus === 'cooldown' || adCooldownRemaining > 0;
 
   const listItems: {
     id: string;
@@ -181,14 +204,71 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           <div className="mt-4 grid grid-cols-3 gap-2.5">
-            <button
-              type="button"
-              disabled={adsSlotEmpty}
-              onClick={() => onOpenModal('ad_watch')}
-              className="mf-btn-green-3d col-span-2 flex min-h-[46px] items-center justify-center px-4 py-2.5 text-sm font-extrabold disabled:opacity-50"
-            >
-              {adsSlotEmpty ? 'Premium Ads Slot Empty' : 'Verify to Start'}
-            </button>
+            {adsSlotEmpty ? (
+              <button
+                type="button"
+                disabled
+                className="mf-btn-green-3d col-span-2 flex min-h-[46px] items-center justify-center px-4 py-2.5 text-sm font-extrabold disabled:opacity-50"
+              >
+                Premium Ads Slot Empty
+              </button>
+            ) : limitReached ? (
+              <button
+                type="button"
+                disabled
+                className="mf-btn-green-3d col-span-2 flex min-h-[46px] items-center justify-center px-4 py-2.5 text-sm font-extrabold disabled:opacity-50"
+              >
+                All Slots Completed
+              </button>
+            ) : adFlowStatus === 'ready_to_claim' ? (
+              <button
+                type="button"
+                onClick={onClaimAd}
+                className="mf-btn-green-3d col-span-2 flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold"
+              >
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>
+                  Claim +{config.perAdViewReward.toFixed(4)} USDT
+                  {adReadySlotId ? ` (#${adReadySlotId})` : ''}
+                </span>
+              </button>
+            ) : adFlowStatus === 'claiming' ? (
+              <button
+                type="button"
+                disabled
+                className="mf-btn-green-3d col-span-2 flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold disabled:opacity-70"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Claiming Reward...</span>
+              </button>
+            ) : adFlowStatus === 'loading' ? (
+              <button
+                type="button"
+                disabled
+                className="mf-btn-green-3d col-span-2 flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold disabled:opacity-75"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Loading Ad...</span>
+              </button>
+            ) : inCooldown ? (
+              <button
+                type="button"
+                disabled
+                className="col-span-2 flex min-h-[46px] cursor-not-allowed items-center justify-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-extrabold text-amber-800 tabular-nums"
+              >
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                <span>Wait {formatAdCooldownTimer(adCooldownRemaining)}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onStartAd(nextSlot)}
+                className="mf-btn-green-3d col-span-2 flex min-h-[46px] items-center justify-center px-4 py-2.5 text-sm font-extrabold"
+              >
+                Start {nextSlot}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => onOpenModal('slots_list')}
@@ -197,6 +277,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
               {dailyTotal} Slots
             </button>
           </div>
+
+          {inCooldown && (
+            <p className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-bold text-amber-800">
+              {NO_AD_AVAILABLE_MESSAGE} ({formatAdCooldownTimer(adCooldownRemaining)})
+            </p>
+          )}
         </section>
 
         <div className="space-y-4">
