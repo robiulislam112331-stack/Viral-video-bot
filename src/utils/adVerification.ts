@@ -1,12 +1,56 @@
-export const MONETAG_ZONE_ID = '12421207';
-export const MONETAG_SDK_FN = 'show_12421207';
+import {
+  DEFAULT_ADSGRAM_BLOCK_ID,
+  normalizeAdsgramBlockId,
+} from '../data/defaultEarnMoneyState';
+
+export { DEFAULT_ADSGRAM_BLOCK_ID };
+
 export const NO_AD_AVAILABLE_MESSAGE = 'No ad, try again in 30 seconds';
 export const AD_COOLDOWN_SECONDS = 30;
 
 const COOLDOWN_STORAGE_KEY = 'earnmoney_ad_cooldown_until';
 
-interface MonetagWindow extends Window {
-  show_12421207?: () => Promise<unknown> | unknown;
+export interface AdsgramShowResult {
+  done: boolean;
+  description?: string;
+  state?: 'load' | 'render' | 'playing' | 'destroy';
+  error?: boolean;
+}
+
+export type AdsgramEventName =
+  | 'onReward'
+  | 'onStart'
+  | 'onSkip'
+  | 'onBannerNotFound'
+  | 'onError'
+  | 'onComplete'
+  | 'onNonStopShow'
+  | 'onTooLongSession';
+
+export interface AdsgramAdController {
+  show: () => Promise<AdsgramShowResult>;
+  addEventListener?: (event: AdsgramEventName, handler: () => void) => void;
+  removeEventListener?: (event: AdsgramEventName, handler: () => void) => void;
+  destroy?: () => void;
+}
+
+export interface AdsgramSdk {
+  init: (params: { blockId: string; debug?: boolean }) => AdsgramAdController;
+}
+
+interface AdsgramWindow extends Window {
+  Adsgram?: AdsgramSdk;
+  Telegram?: {
+    WebApp?: {
+      initData?: string;
+      platform?: string;
+      initDataUnsafe?: {
+        user?: {
+          id?: number | string;
+        };
+      };
+    };
+  };
 }
 
 let activeAdPromise: Promise<void> | null = null;
@@ -68,7 +112,7 @@ export function clearAdCooldown(): void {
   writeStoredCooldownUntil(0);
 }
 
-export function isMonetagAdInFlight(): boolean {
+export function isAdsgramAdInFlight(): boolean {
   return activeAdPromise !== null;
 }
 
@@ -79,14 +123,79 @@ export function formatAdCooldownTimer(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-function getShowSdkFn(): (() => Promise<unknown> | unknown) | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as MonetagWindow;
-  return typeof win.show_12421207 === 'function' ? win.show_12421207 : null;
+function stringHasLaunchParams(raw: string | null | undefined): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  return (
+    raw.includes('tgWebAppData=') &&
+    raw.includes('tgWebAppPlatform=') &&
+    (raw.includes('user=') || raw.includes('user%3D'))
+  );
 }
 
-function waitForMonetagSdk(timeoutMs = 3500): Promise<() => Promise<unknown> | unknown> {
-  const existing = getShowSdkFn();
+/**
+ * Checks whether Telegram Mini App launch parameters required by Adsgram's sad.min.js
+ * are present before calling AdController.show(), preventing Adsgram's internal
+ * AdsgramError ("Unable to retrieve launch parameters...") console.error / showAlert outside Telegram.
+ */
+function hasAdsgramTelegramLaunchParams(): boolean {
+  if (typeof window === 'undefined') return false;
+
+  if (stringHasLaunchParams(window.location.href)) {
+    return true;
+  }
+
+  try {
+    const navEntries = window.performance?.getEntriesByType?.('navigation');
+    const firstNav = navEntries && navEntries[0] ? (navEntries[0] as { name?: string }).name : '';
+    if (stringHasLaunchParams(firstNav)) {
+      return true;
+    }
+  } catch {
+    // ignore performance API errors
+  }
+
+  try {
+    const tgInitRaw = window.sessionStorage.getItem('__telegram__initParams');
+    if (tgInitRaw) {
+      const parsed = JSON.parse(tgInitRaw) as Record<string, unknown>;
+      if (
+        parsed &&
+        typeof parsed.tgWebAppData === 'string' &&
+        (parsed.tgWebAppData.includes('user=') || parsed.tgWebAppData.includes('user%3D')) &&
+        typeof parsed.tgWebAppPlatform === 'string' &&
+        parsed.tgWebAppPlatform
+      ) {
+        return true;
+      }
+    }
+
+    const launchKeys = [
+      'tma.js/launch-params',
+      'tapps/launchParams',
+      'telegram-apps/launch-params',
+      'adsgram/launch-params',
+    ];
+    for (const key of launchKeys) {
+      const raw = window.sessionStorage.getItem(key);
+      if (raw && stringHasLaunchParams(raw)) {
+        return true;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  return false;
+}
+
+function getAdsgramSdk(): AdsgramSdk | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as AdsgramWindow;
+  return win.Adsgram && typeof win.Adsgram.init === 'function' ? win.Adsgram : null;
+}
+
+function waitForAdsgramSdk(timeoutMs = 4000): Promise<AdsgramSdk> {
+  const existing = getAdsgramSdk();
   if (existing) {
     return Promise.resolve(existing);
   }
@@ -94,7 +203,7 @@ function waitForMonetagSdk(timeoutMs = 3500): Promise<() => Promise<unknown> | u
     const startedAt = Date.now();
     const scriptEl =
       typeof document !== 'undefined'
-        ? document.querySelector<HTMLScriptElement>("script[data-sdk='show_12421207']")
+        ? document.querySelector<HTMLScriptElement>("script[src*='sad.adsgram.ai/js/sad.min.js']")
         : null;
 
     let settled = false;
@@ -118,11 +227,11 @@ function waitForMonetagSdk(timeoutMs = 3500): Promise<() => Promise<unknown> | u
     };
 
     const checkAndResolve = () => {
-      const fn = getShowSdkFn();
-      if (fn && !settled) {
+      const sdk = getAdsgramSdk();
+      if (sdk && !settled) {
         settled = true;
         cleanup();
-        resolve(fn);
+        resolve(sdk);
         return true;
       }
       return false;
@@ -155,11 +264,12 @@ function waitForMonetagSdk(timeoutMs = 3500): Promise<() => Promise<unknown> | u
 }
 
 /**
- * Calls Monetag Rewarded Interstitial `show_12421207()` strictly once per user click,
- * prevents concurrent/spam invocations, and resolves ONLY in `.then()` after the user
- * completes the ad. On rejection ("No ad available"), enforces a 30-second cooldown.
+ * Initializes Adsgram AdController with the configured blockId (default 64497),
+ * immediately invokes AdController.show() strictly once per user click,
+ * and resolves ONLY after the user completes the ad.
+ * On rejection, error, or missing Telegram launch params, enforces a 30-second cooldown.
  */
-export function invokeMonetagRewardedAd(): Promise<void> {
+export function invokeAdsgramRewardedAd(blockId: string = DEFAULT_ADSGRAM_BLOCK_ID): Promise<void> {
   if (activeAdPromise) {
     return activeAdPromise;
   }
@@ -168,18 +278,60 @@ export function invokeMonetagRewardedAd(): Promise<void> {
     return Promise.reject(new Error(NO_AD_AVAILABLE_MESSAGE));
   }
 
+  const resolvedBlockId = normalizeAdsgramBlockId(blockId);
+
   const runPromise = (async () => {
-    const readyFn = getShowSdkFn() ?? (await waitForMonetagSdk());
-    console.log('[Monetag] Ad started: invoking show_12421207()');
-    await Promise.resolve(readyFn());
-    console.log('[Monetag] Ad completed: show_12421207() resolved');
+    if (!hasAdsgramTelegramLaunchParams()) {
+      throw new Error('Open inside Telegram Mini App to load Adsgram ads.');
+    }
+
+    const adsgram = getAdsgramSdk() ?? (await waitForAdsgramSdk());
+    console.log('[Adsgram] Initializing AdController:', { blockId: resolvedBlockId });
+    const AdController = adsgram.init({ blockId: resolvedBlockId });
+
+    const noopListener = () => {};
+    const handledEvents: AdsgramEventName[] = [
+      'onBannerNotFound',
+      'onTooLongSession',
+      'onNonStopShow',
+      'onError',
+    ];
+    for (const evt of handledEvents) {
+      try {
+        AdController.addEventListener?.(evt, noopListener);
+      } catch {
+        // ignore listener registration failure
+      }
+    }
+
+    try {
+      console.log('[Adsgram] Ad started: invoking AdController.show()');
+      const result = await AdController.show();
+      if (result && typeof result === 'object') {
+        if (result.error) {
+          throw new Error(result.description || NO_AD_AVAILABLE_MESSAGE);
+        }
+        if (result.done === false) {
+          throw new Error(result.description || 'Ad was not completed');
+        }
+      }
+      console.log('[Adsgram] Ad completed: AdController.show() resolved', result);
+    } finally {
+      for (const evt of handledEvents) {
+        try {
+          AdController.removeEventListener?.(evt, noopListener);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
   })()
     .then(() => {
       clearAdCooldown();
     })
     .catch((err) => {
       console.warn(
-        '[Monetag] Ad unavailable or rejected:',
+        '[Adsgram] Ad unavailable or rejected:',
         err instanceof Error ? err.message : err
       );
       startAdCooldown(AD_COOLDOWN_SECONDS);

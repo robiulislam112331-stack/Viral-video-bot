@@ -20,7 +20,7 @@ import {
   DEFAULT_EARNMONEY_CONFIG,
   isReferActivationComplete,
   isTaskCompletedForUser,
-  normalizeMonetagLink,
+  normalizeAdsgramBlockId,
   normalizeTaskType,
 } from '../data/defaultEarnMoneyState';
 import type {
@@ -116,7 +116,7 @@ export function buildAdsConfigDoc(cfg: EarnMoneyConfig) {
       Math.floor(numOr(cfg.dailyAdsLimitPerUser, DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser, 1))
     ),
     adsSlotPriceForAdvertiser: Number(numOr(cfg.adsSlotPriceForAdvertiser, 5, 0).toFixed(4)),
-    monetagLink: normalizeMonetagLink(cfg.monetagLink).slice(0, 600),
+    adsgramBlockId: normalizeAdsgramBlockId(cfg.adsgramBlockId).slice(0, 64),
     updatedAt: (cfg.updatedAt || new Date().toISOString()).slice(0, 64),
   };
 }
@@ -203,8 +203,10 @@ function mergeConfigParts(
       DEFAULT_EARNMONEY_CONFIG.adsSlotPriceForAdvertiser,
       0
     ),
-    monetagLink: normalizeMonetagLink(
-      typeof a.monetagLink === 'string' ? a.monetagLink : DEFAULT_EARNMONEY_CONFIG.monetagLink
+    adsgramBlockId: normalizeAdsgramBlockId(
+      typeof a.adsgramBlockId === 'string'
+        ? a.adsgramBlockId
+        : DEFAULT_EARNMONEY_CONFIG.adsgramBlockId
     ),
 
     maintenanceMode: Boolean(s.maintenanceMode),
@@ -922,7 +924,7 @@ export async function addBalance(
     if (err instanceof Error && err.message === 'Premium Ads Slot Empty') {
       throw err;
     }
-    console.warn('[Monetag] Could not refresh ads_config/app before transaction, using current config:', err);
+    console.warn('[Adsgram] Could not refresh ads_config/app before transaction, using current config:', err);
   }
 
   const safeReward = Number(Math.min(10, Math.max(0, effectiveReward)).toFixed(4));
@@ -1026,7 +1028,7 @@ export async function addBalance(
       };
     });
 
-    console.log('[Monetag] Firestore updated (transaction committed):', {
+    console.log('[Adsgram] Firestore updated (transaction committed):', {
       userId: uid,
       previousBalance: txResult.previousBalance,
       newBalance: txResult.newBalance,
@@ -1046,7 +1048,7 @@ export async function addBalance(
         });
       }
     } catch (budgetErr) {
-      console.warn('[Monetag] Non-fatal ads_config budget update skipped:', budgetErr);
+      console.warn('[Adsgram] Non-fatal ads_config budget update skipped:', budgetErr);
     }
 
     if (options?.currentState && options?.config) {

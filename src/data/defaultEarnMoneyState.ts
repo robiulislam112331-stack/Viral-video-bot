@@ -73,16 +73,11 @@ export function isTaskCompletedForUser(
   return false;
 }
 
-export const MONETAG_ZONE_ID = '12421207';
-export const MONETAG_SDK_FN = 'show_12421207';
-export const DEFAULT_MONETAG_LINK = `<script src='//libtl.com/sdk.js' data-zone='${MONETAG_ZONE_ID}' data-sdk='${MONETAG_SDK_FN}'></script>`;
+export const DEFAULT_ADSGRAM_BLOCK_ID = '64497';
 
-export function normalizeMonetagLink(rawLink?: string): string {
-  const trimmed = (rawLink || '').trim();
-  if (!trimmed) {
-    return DEFAULT_MONETAG_LINK;
-  }
-  return trimmed;
+export function normalizeAdsgramBlockId(rawBlockId?: string): string {
+  const trimmed = (rawBlockId || '').trim();
+  return /^(int-)?\d+$/.test(trimmed) ? trimmed : DEFAULT_ADSGRAM_BLOCK_ID;
 }
 
 export const DEFAULT_EARNMONEY_CONFIG: EarnMoneyConfig = {
@@ -113,7 +108,7 @@ export const DEFAULT_EARNMONEY_CONFIG: EarnMoneyConfig = {
   perAdClickReward: 0,
   dailyAdsLimitPerUser: 100,
   adsSlotPriceForAdvertiser: 5,
-  monetagLink: DEFAULT_MONETAG_LINK,
+  adsgramBlockId: DEFAULT_ADSGRAM_BLOCK_ID,
 
   // 3. Maintenance Mode Settings
   maintenanceMode: false,

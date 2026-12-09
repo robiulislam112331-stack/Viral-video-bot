@@ -56,7 +56,7 @@ export interface EarnMoneyConfig {
   perAdClickReward: number;
   dailyAdsLimitPerUser: number;
   adsSlotPriceForAdvertiser: number;
-  monetagLink: string;
+  adsgramBlockId: string;
 
   // 3. Maintenance Mode Settings
   maintenanceMode: boolean;

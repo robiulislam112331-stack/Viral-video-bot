@@ -41,9 +41,10 @@ import type {
 } from './types/earnMoney';
 import {
   AD_COOLDOWN_SECONDS,
+  DEFAULT_ADSGRAM_BLOCK_ID,
   getAdCooldownRemainingSeconds,
-  invokeMonetagRewardedAd,
-  isMonetagAdInFlight,
+  invokeAdsgramRewardedAd,
+  isAdsgramAdInFlight,
   NO_AD_AVAILABLE_MESSAGE,
   startAdCooldown,
 } from './utils/adVerification';
@@ -301,7 +302,7 @@ const EarnMoneyApp: React.FC = () => {
       if (
         startAdLockRef.current ||
         claimAdLockRef.current ||
-        isMonetagAdInFlight() ||
+        isAdsgramAdInFlight() ||
         verifiedWatchTokenRef.current
       ) {
         return;
@@ -338,23 +339,26 @@ const EarnMoneyApp: React.FC = () => {
         dailyLimit,
         Math.max(1, slotId ?? latestState.nextSlotNumber ?? (latestState.dailyAdsCompleted || 0) + 1)
       );
+      const blockId = latestConfig.adsgramBlockId || DEFAULT_ADSGRAM_BLOCK_ID;
 
       startAdLockRef.current = true;
       verifiedWatchTokenRef.current = null;
       setAdReadySlotId(null);
       setAdFlowStatus('loading');
 
-      console.log('[Monetag] Ad started (Start clicked)', {
+      console.log('[Adsgram] Ad started (Start clicked)', {
         userId: latestState.userId,
         slotId: targetSlot,
+        blockId,
         rewardAmount: latestConfig.perAdViewReward,
       });
 
-      invokeMonetagRewardedAd()
+      invokeAdsgramRewardedAd(blockId)
         .then(() => {
-          console.log('[Monetag] Ad completed (.then callback triggered) — showing Claim button', {
+          console.log('[Adsgram] Ad completed (.then callback triggered) — showing Claim button', {
             userId: latestState.userId,
             slotId: targetSlot,
+            blockId,
           });
           verifiedWatchTokenRef.current = {
             nonce: `watch_${Date.now()}_${Math.random().toString(36).slice(2)}`,
@@ -366,7 +370,7 @@ const EarnMoneyApp: React.FC = () => {
         })
         .catch((err) => {
           console.warn(
-            '[Monetag] Ad failed or No Ad Available:',
+            '[Adsgram] Ad failed or No Ad Available:',
             err instanceof Error ? err.message : err
           );
           verifiedWatchTokenRef.current = null;
@@ -420,7 +424,7 @@ const EarnMoneyApp: React.FC = () => {
       Math.min(latestConfig.perAdViewReward, latestConfig.premiumAdsBudget).toFixed(4)
     );
     if (rewardAmount <= 0) {
-      console.warn('[Monetag] Reward skipped: rewardAmount <= 0 in Admin Panel settings');
+      console.warn('[Adsgram] Reward skipped: rewardAmount <= 0 in Admin Panel settings');
       verifiedWatchTokenRef.current = null;
       setAdReadySlotId(null);
       setAdFlowStatus('idle');
@@ -432,7 +436,7 @@ const EarnMoneyApp: React.FC = () => {
     setAdFlowStatus('claiming');
 
     try {
-      console.log('[Monetag] Reward function called (Claim clicked): addBalance', {
+      console.log('[Adsgram] Reward function called (Claim clicked): addBalance', {
         userId: latestState.userId,
         rewardAmount,
         slotId: watchProof.slotId,
@@ -444,12 +448,12 @@ const EarnMoneyApp: React.FC = () => {
         config: latestConfig,
       });
 
-      console.log('[Monetag] Firestore updated successfully:', txResult);
+      console.log('[Adsgram] Firestore updated successfully:', txResult);
 
       const reloadedState = await fetchUserDocFromServer(latestState.userId, latestConfig);
       if (reloadedState) {
         setState(reloadedState);
-        console.log('[Monetag] Balance reloaded from Firestore:', {
+        console.log('[Adsgram] Balance reloaded from Firestore:', {
           userId: reloadedState.userId,
           balance: reloadedState.totalBalance,
         });
@@ -470,7 +474,7 @@ const EarnMoneyApp: React.FC = () => {
       setAdFlowStatus('idle');
       notify(`Reward Added! +${txResult.creditedAmount.toFixed(4)} USDT`);
     } catch (err) {
-      console.error('[Monetag] Firestore addBalance transaction failed:', err);
+      console.error('[Adsgram] Firestore addBalance transaction failed:', err);
       setAdFlowStatus('ready_to_claim');
       notify(
         err instanceof Error && err.message

@@ -29,7 +29,7 @@ export interface MiniAppSettings {
   downloadAdsRequired: number;
   downloadAdTimerSeconds: number;
   forceJoinEnabled: boolean;
-  monetagZoneId: string;
+  adsgramBlockId: string;
 }
 
 export interface DashboardStats {

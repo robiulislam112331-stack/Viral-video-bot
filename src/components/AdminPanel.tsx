@@ -39,9 +39,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  DEFAULT_ADSGRAM_BLOCK_ID,
   DEFAULT_EARNMONEY_CONFIG,
-  DEFAULT_MONETAG_LINK,
-  normalizeMonetagLink,
+  normalizeAdsgramBlockId,
   normalizeTaskType,
   TASK_TYPES,
 } from '../data/defaultEarnMoneyState';
@@ -211,8 +211,8 @@ export const AdminPanel: React.FC = () => {
   const [adsSlotPriceForAdvertiser, setAdsSlotPriceForAdvertiser] = useState(
     String(DEFAULT_EARNMONEY_CONFIG.adsSlotPriceForAdvertiser)
   );
-  const [monetagLink, setMonetagLink] = useState(
-    DEFAULT_EARNMONEY_CONFIG.monetagLink || DEFAULT_MONETAG_LINK
+  const [adsgramBlockId, setAdsgramBlockId] = useState(
+    DEFAULT_EARNMONEY_CONFIG.adsgramBlockId || DEFAULT_ADSGRAM_BLOCK_ID
   );
   const [adsSavedMsg, setAdsSavedMsg] = useState<string | null>(null);
 
@@ -498,7 +498,7 @@ export const AdminPanel: React.FC = () => {
       String(cfg.dailyAdsLimitPerUser ?? DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser)
     );
     setAdsSlotPriceForAdvertiser(String(cfg.adsSlotPriceForAdvertiser ?? 5));
-    setMonetagLink(normalizeMonetagLink(cfg.monetagLink));
+    setAdsgramBlockId(normalizeAdsgramBlockId(cfg.adsgramBlockId));
 
     setMaintenanceMode(Boolean(cfg.maintenanceMode));
     setMaintenanceMessage(cfg.maintenanceMessage || DEFAULT_EARNMONEY_CONFIG.maintenanceMessage);
@@ -547,7 +547,7 @@ export const AdminPanel: React.FC = () => {
       (cfg, meta) => {
         const normalizedCfg: EarnMoneyConfig = {
           ...cfg,
-          monetagLink: normalizeMonetagLink(cfg.monetagLink),
+          adsgramBlockId: normalizeAdsgramBlockId(cfg.adsgramBlockId),
         };
         setCurrentConfig(normalizedCfg);
         setTasks(Array.isArray(normalizedCfg.tasks) ? normalizedCfg.tasks : []);
@@ -607,7 +607,7 @@ export const AdminPanel: React.FC = () => {
       ]);
       const mergedCfg: EarnMoneyConfig = {
         ...serverCfg,
-        monetagLink: normalizeMonetagLink(serverCfg.monetagLink),
+        adsgramBlockId: normalizeAdsgramBlockId(serverCfg.adsgramBlockId),
       };
       setCurrentConfig(mergedCfg);
       applyConfigToForm(mergedCfg);
@@ -801,8 +801,8 @@ export const AdminPanel: React.FC = () => {
       showToast('err', 'Total Daily Ad Slots must be between 1 and 1000.');
       return;
     }
-    const cleanMonetag = normalizeMonetagLink(monetagLink);
-    setMonetagLink(cleanMonetag);
+    const cleanBlockId = normalizeAdsgramBlockId(adsgramBlockId);
+    setAdsgramBlockId(cleanBlockId);
 
     try {
       await saveConfigPayload('ads', {
@@ -812,7 +812,7 @@ export const AdminPanel: React.FC = () => {
         perAdClickReward: 0,
         dailyAdsLimitPerUser: parsedLimit,
         adsSlotPriceForAdvertiser: Number.parseFloat(adsSlotPriceForAdvertiser),
-        monetagLink: cleanMonetag,
+        adsgramBlockId: cleanBlockId,
       });
     } catch (err) {
       showToast('err', err instanceof Error ? err.message : 'Failed to save Premium Ads Settings.');
@@ -2127,25 +2127,25 @@ export const AdminPanel: React.FC = () => {
 
                   <div className="md:col-span-3">
                     <label
-                      htmlFor="admin-monetag-link"
+                      htmlFor="admin-adsgram-block-id"
                       className="block text-xs font-semibold text-zinc-300 mb-1.5"
                     >
-                      Monetag Rewarded SDK Script
+                      Adsgram Block ID / UnitID
                     </label>
                     <input
-                      id="admin-monetag-link"
+                      id="admin-adsgram-block-id"
                       type="text"
                       required
-                      value={monetagLink}
+                      value={adsgramBlockId}
                       onChange={(e) => {
-                        setMonetagLink(e.target.value);
+                        setAdsgramBlockId(e.target.value);
                         setAdsSavedMsg(null);
                       }}
-                      placeholder={DEFAULT_MONETAG_LINK}
-                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
+                      placeholder={DEFAULT_ADSGRAM_BLOCK_ID}
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
                     />
                     <p className="mt-1 text-[11px] text-zinc-500">
-                      Monetag Rewarded SDK (show_12421207) runs natively from index.html head and rewards users in the .then() callback after watching the full ad.
+                      Adsgram Rewarded Ad SDK (sad.adsgram.ai/js/sad.min.js) initializes AdController with this Block ID (default {DEFAULT_ADSGRAM_BLOCK_ID}) and shows the Claim button after the user finishes watching the ad.
                     </p>
                   </div>
                 </div>

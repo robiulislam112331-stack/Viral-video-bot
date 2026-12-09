@@ -116,7 +116,6 @@ service cloud.firestore {
           'perAdClickReward',
           'dailyAdsLimitPerUser',
           'adsSlotPriceForAdvertiser',
-          'monetagLink',
           'updatedAt'
         ]) &&
         data.keys().hasOnly([
@@ -126,6 +125,7 @@ service cloud.firestore {
           'perAdClickReward',
           'dailyAdsLimitPerUser',
           'adsSlotPriceForAdvertiser',
+          'adsgramBlockId',
           'monetagLink',
           'updatedAt'
         ]) &&
@@ -135,7 +135,8 @@ service cloud.firestore {
         data.perAdClickReward is number && data.perAdClickReward >= 0 && data.perAdClickReward <= 100 &&
         data.dailyAdsLimitPerUser is int && data.dailyAdsLimitPerUser >= 1 && data.dailyAdsLimitPerUser <= 10000 &&
         data.adsSlotPriceForAdvertiser is number && data.adsSlotPriceForAdvertiser >= 0 && data.adsSlotPriceForAdvertiser <= 100000 &&
-        data.monetagLink is string && data.monetagLink.size() <= 600 &&
+        (!('adsgramBlockId' in data) || (data.adsgramBlockId is string && data.adsgramBlockId.size() >= 1 && data.adsgramBlockId.size() <= 64 && data.adsgramBlockId.matches('^[a-zA-Z0-9_\\-]+$'))) &&
+        (!('monetagLink' in data) || (data.monetagLink is string && data.monetagLink.size() <= 600)) &&
         data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
