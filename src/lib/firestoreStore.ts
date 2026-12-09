@@ -20,7 +20,7 @@ import {
   DEFAULT_EARNMONEY_CONFIG,
   isReferActivationComplete,
   isTaskCompletedForUser,
-  normalizeAdsgramBlockId,
+  normalizeAdsterraSmartlink,
   normalizeTaskType,
 } from '../data/defaultEarnMoneyState';
 import type {
@@ -116,7 +116,7 @@ export function buildAdsConfigDoc(cfg: EarnMoneyConfig) {
       Math.floor(numOr(cfg.dailyAdsLimitPerUser, DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser, 1))
     ),
     adsSlotPriceForAdvertiser: Number(numOr(cfg.adsSlotPriceForAdvertiser, 5, 0).toFixed(4)),
-    adsgramBlockId: normalizeAdsgramBlockId(cfg.adsgramBlockId).slice(0, 64),
+    adsterraSmartlink: normalizeAdsterraSmartlink(cfg.adsterraSmartlink).slice(0, 500),
     updatedAt: (cfg.updatedAt || new Date().toISOString()).slice(0, 64),
   };
 }
@@ -190,7 +190,10 @@ function mergeConfigParts(
         ? a.premiumAdsEnabled
         : DEFAULT_EARNMONEY_CONFIG.premiumAdsEnabled,
     premiumAdsBudget: numOr(a.premiumAdsBudget, DEFAULT_EARNMONEY_CONFIG.premiumAdsBudget, 0),
-    perAdViewReward: numOr(a.perAdViewReward, DEFAULT_EARNMONEY_CONFIG.perAdViewReward, 0),
+    perAdViewReward:
+      typeof a.adsterraSmartlink === 'string' && a.adsterraSmartlink.trim()
+        ? numOr(a.perAdViewReward, DEFAULT_EARNMONEY_CONFIG.perAdViewReward, 0)
+        : DEFAULT_EARNMONEY_CONFIG.perAdViewReward,
     perAdClickReward: numOr(a.perAdClickReward, DEFAULT_EARNMONEY_CONFIG.perAdClickReward, 0),
     dailyAdsLimitPerUser: Math.max(
       1,
@@ -203,10 +206,10 @@ function mergeConfigParts(
       DEFAULT_EARNMONEY_CONFIG.adsSlotPriceForAdvertiser,
       0
     ),
-    adsgramBlockId: normalizeAdsgramBlockId(
-      typeof a.adsgramBlockId === 'string'
-        ? a.adsgramBlockId
-        : DEFAULT_EARNMONEY_CONFIG.adsgramBlockId
+    adsterraSmartlink: normalizeAdsterraSmartlink(
+      typeof a.adsterraSmartlink === 'string'
+        ? a.adsterraSmartlink
+        : DEFAULT_EARNMONEY_CONFIG.adsterraSmartlink
     ),
 
     maintenanceMode: Boolean(s.maintenanceMode),
@@ -908,7 +911,11 @@ export async function addBalance(
       const adsData = adsSnap.data() as Record<string, unknown>;
       const enabled = adsData.premiumAdsEnabled !== false;
       const budget = numOr(adsData.premiumAdsBudget, 0, 0);
-      const adminViewReward = numOr(adsData.perAdViewReward, effectiveReward, 0);
+      const hasMigratedToAdsterra =
+        typeof adsData.adsterraSmartlink === 'string' && adsData.adsterraSmartlink.trim().length > 0;
+      const adminViewReward = hasMigratedToAdsterra
+        ? numOr(adsData.perAdViewReward, effectiveReward, 0)
+        : effectiveReward;
       const adminDailyLimit = Math.max(
         1,
         Math.floor(numOr(adsData.dailyAdsLimitPerUser, dailyLimit, 1))
@@ -924,7 +931,7 @@ export async function addBalance(
     if (err instanceof Error && err.message === 'Premium Ads Slot Empty') {
       throw err;
     }
-    console.warn('[Adsgram] Could not refresh ads_config/app before transaction, using current config:', err);
+    console.warn('[Adsterra] Could not refresh ads_config/app before transaction, using current config:', err);
   }
 
   const safeReward = Number(Math.min(10, Math.max(0, effectiveReward)).toFixed(4));
@@ -1028,7 +1035,7 @@ export async function addBalance(
       };
     });
 
-    console.log('[Adsgram] Firestore updated (transaction committed):', {
+    console.log('[Adsterra] Firestore updated (transaction committed):', {
       userId: uid,
       previousBalance: txResult.previousBalance,
       newBalance: txResult.newBalance,
@@ -1039,7 +1046,7 @@ export async function addBalance(
     // Non-blocking budget decrement & referrer progress sync
     try {
       const adsSnap = await getDocFromServer(adsRef);
-      if (adsSnap.exists()) {
+      if (adsSnap.exists() && typeof adsSnap.data().adsterraSmartlink === 'string') {
         const currBudget = numOr(adsSnap.data().premiumAdsBudget, 0, 0);
         const nextBudget = Math.max(0, Number((currBudget - txResult.creditedAmount).toFixed(4)));
         await updateDoc(adsRef, {
@@ -1048,7 +1055,7 @@ export async function addBalance(
         });
       }
     } catch (budgetErr) {
-      console.warn('[Adsgram] Non-fatal ads_config budget update skipped:', budgetErr);
+      console.warn('[Adsterra] Non-fatal ads_config budget update skipped:', budgetErr);
     }
 
     if (options?.currentState && options?.config) {

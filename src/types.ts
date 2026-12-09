@@ -29,7 +29,7 @@ export interface MiniAppSettings {
   downloadAdsRequired: number;
   downloadAdTimerSeconds: number;
   forceJoinEnabled: boolean;
-  adsgramBlockId: string;
+  adsterraSmartlink: string;
 }
 
 export interface DashboardStats {

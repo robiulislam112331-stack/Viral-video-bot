@@ -16,13 +16,18 @@ import {
   isReferActivationComplete,
 } from '../../data/defaultEarnMoneyState';
 import type { AdFlowStatus, EarnMoneyConfig, EarnMoneyState, ModalType } from '../../types/earnMoney';
-import { formatAdCooldownTimer, NO_AD_AVAILABLE_MESSAGE } from '../../utils/adVerification';
+import {
+  formatAdCooldownTimer,
+  formatRewardDisplay,
+  NO_AD_AVAILABLE_MESSAGE,
+} from '../../utils/adVerification';
 import { openExternalTelegramLink } from '../../utils/telegram';
 
 interface ReferViewProps {
   state: EarnMoneyState;
   config: EarnMoneyConfig;
   adFlowStatus: AdFlowStatus;
+  adWatchRemaining: number;
   adCooldownRemaining: number;
   onStartAd: (slotId?: number) => void;
   onClaimAd: () => void;
@@ -38,6 +43,7 @@ export const ReferView: React.FC<ReferViewProps> = ({
   state,
   config,
   adFlowStatus,
+  adWatchRemaining,
   adCooldownRemaining,
   onStartAd,
   onClaimAd,
@@ -303,7 +309,11 @@ export const ReferView: React.FC<ReferViewProps> = ({
             {minAds > 0 && (
               <button
                 type="button"
-                disabled={adFlowStatus === 'loading' || adFlowStatus === 'claiming' || adCooldownRemaining > 0}
+                disabled={
+                  adFlowStatus === 'watching' ||
+                  adFlowStatus === 'claiming' ||
+                  adCooldownRemaining > 0
+                }
                 onClick={() => {
                   if (adFlowStatus === 'ready_to_claim') {
                     onClaimAd();
@@ -311,15 +321,15 @@ export const ReferView: React.FC<ReferViewProps> = ({
                     onStartAd();
                   }
                 }}
-                className="flex w-full items-center justify-between rounded-2xl bg-[#F6F8FA] px-3.5 py-2.5 text-left transition-colors hover:bg-emerald-50/60 disabled:opacity-75"
+                className="flex w-full items-center justify-between rounded-2xl bg-[#F6F8FA] px-3.5 py-2.5 text-left transition-colors hover:bg-emerald-50/60 disabled:cursor-not-allowed disabled:opacity-75"
               >
                 <span className="flex items-center gap-2.5 text-xs font-bold text-[#111827]">
                   <Tv className="h-4 w-4 text-[#00944A]" />
                   <span>
-                    {adFlowStatus === 'loading'
-                      ? 'Loading Ad...'
+                    {adFlowStatus === 'watching'
+                      ? `Watching Ad... ${adWatchRemaining}`
                       : adFlowStatus === 'ready_to_claim'
-                        ? `Claim +${config.perAdViewReward.toFixed(4)} USDT`
+                        ? `Claim +${formatRewardDisplay(config.perAdViewReward)} USDT`
                         : adFlowStatus === 'claiming'
                           ? 'Claiming Reward...'
                           : adCooldownRemaining > 0

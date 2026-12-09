@@ -73,11 +73,21 @@ export function isTaskCompletedForUser(
   return false;
 }
 
-export const DEFAULT_ADSGRAM_BLOCK_ID = '64497';
+export const DEFAULT_ADSTERRA_SMARTLINK =
+  'https://arwf.org/4/90b0e8b832e84d8a22a9ee48496dbe2f';
 
-export function normalizeAdsgramBlockId(rawBlockId?: string): string {
-  const trimmed = (rawBlockId || '').trim();
-  return /^(int-)?\d+$/.test(trimmed) ? trimmed : DEFAULT_ADSGRAM_BLOCK_ID;
+export function normalizeAdsterraSmartlink(rawUrl?: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return DEFAULT_ADSTERRA_SMARTLINK;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    // ignore invalid URL
+  }
+  return DEFAULT_ADSTERRA_SMARTLINK;
 }
 
 export const DEFAULT_EARNMONEY_CONFIG: EarnMoneyConfig = {
@@ -104,11 +114,11 @@ export const DEFAULT_EARNMONEY_CONFIG: EarnMoneyConfig = {
   // 2. Premium Ads Slot Settings
   premiumAdsEnabled: true,
   premiumAdsBudget: 100,
-  perAdViewReward: 0.01,
+  perAdViewReward: 0.4,
   perAdClickReward: 0,
   dailyAdsLimitPerUser: 100,
   adsSlotPriceForAdvertiser: 5,
-  adsgramBlockId: DEFAULT_ADSGRAM_BLOCK_ID,
+  adsterraSmartlink: DEFAULT_ADSTERRA_SMARTLINK,
 
   // 3. Maintenance Mode Settings
   maintenanceMode: false,
@@ -181,7 +191,7 @@ export function createInitialEarnMoneyState(
   config: EarnMoneyConfig = DEFAULT_EARNMONEY_CONFIG
 ): EarnMoneyState {
   const dailyTotal = Math.max(1, Number(config.dailyAdsLimitPerUser) || DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser);
-  const ceiling = Number((dailyTotal * (config.perAdViewReward || 0.01)).toFixed(4));
+  const ceiling = Number((dailyTotal * (config.perAdViewReward || 0.4)).toFixed(4));
   const instantRefer =
     config.referMinAdsWatched === 0 &&
     config.referMinChannelsJoined === 0 &&

@@ -39,9 +39,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
-  DEFAULT_ADSGRAM_BLOCK_ID,
+  DEFAULT_ADSTERRA_SMARTLINK,
   DEFAULT_EARNMONEY_CONFIG,
-  normalizeAdsgramBlockId,
+  normalizeAdsterraSmartlink,
   normalizeTaskType,
   TASK_TYPES,
 } from '../data/defaultEarnMoneyState';
@@ -211,8 +211,8 @@ export const AdminPanel: React.FC = () => {
   const [adsSlotPriceForAdvertiser, setAdsSlotPriceForAdvertiser] = useState(
     String(DEFAULT_EARNMONEY_CONFIG.adsSlotPriceForAdvertiser)
   );
-  const [adsgramBlockId, setAdsgramBlockId] = useState(
-    DEFAULT_EARNMONEY_CONFIG.adsgramBlockId || DEFAULT_ADSGRAM_BLOCK_ID
+  const [adsterraSmartlink, setAdsterraSmartlink] = useState(
+    DEFAULT_EARNMONEY_CONFIG.adsterraSmartlink || DEFAULT_ADSTERRA_SMARTLINK
   );
   const [adsSavedMsg, setAdsSavedMsg] = useState<string | null>(null);
 
@@ -498,7 +498,7 @@ export const AdminPanel: React.FC = () => {
       String(cfg.dailyAdsLimitPerUser ?? DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser)
     );
     setAdsSlotPriceForAdvertiser(String(cfg.adsSlotPriceForAdvertiser ?? 5));
-    setAdsgramBlockId(normalizeAdsgramBlockId(cfg.adsgramBlockId));
+    setAdsterraSmartlink(normalizeAdsterraSmartlink(cfg.adsterraSmartlink));
 
     setMaintenanceMode(Boolean(cfg.maintenanceMode));
     setMaintenanceMessage(cfg.maintenanceMessage || DEFAULT_EARNMONEY_CONFIG.maintenanceMessage);
@@ -547,7 +547,7 @@ export const AdminPanel: React.FC = () => {
       (cfg, meta) => {
         const normalizedCfg: EarnMoneyConfig = {
           ...cfg,
-          adsgramBlockId: normalizeAdsgramBlockId(cfg.adsgramBlockId),
+          adsterraSmartlink: normalizeAdsterraSmartlink(cfg.adsterraSmartlink),
         };
         setCurrentConfig(normalizedCfg);
         setTasks(Array.isArray(normalizedCfg.tasks) ? normalizedCfg.tasks : []);
@@ -607,7 +607,7 @@ export const AdminPanel: React.FC = () => {
       ]);
       const mergedCfg: EarnMoneyConfig = {
         ...serverCfg,
-        adsgramBlockId: normalizeAdsgramBlockId(serverCfg.adsgramBlockId),
+        adsterraSmartlink: normalizeAdsterraSmartlink(serverCfg.adsterraSmartlink),
       };
       setCurrentConfig(mergedCfg);
       applyConfigToForm(mergedCfg);
@@ -801,8 +801,12 @@ export const AdminPanel: React.FC = () => {
       showToast('err', 'Total Daily Ad Slots must be between 1 and 1000.');
       return;
     }
-    const cleanBlockId = normalizeAdsgramBlockId(adsgramBlockId);
-    setAdsgramBlockId(cleanBlockId);
+    if (!isValidHttpUrl(adsterraSmartlink)) {
+      showToast('err', 'Adsterra Smartlink must be a valid http/https URL.');
+      return;
+    }
+    const cleanSmartlink = normalizeAdsterraSmartlink(adsterraSmartlink);
+    setAdsterraSmartlink(cleanSmartlink);
 
     try {
       await saveConfigPayload('ads', {
@@ -812,7 +816,7 @@ export const AdminPanel: React.FC = () => {
         perAdClickReward: 0,
         dailyAdsLimitPerUser: parsedLimit,
         adsSlotPriceForAdvertiser: Number.parseFloat(adsSlotPriceForAdvertiser),
-        adsgramBlockId: cleanBlockId,
+        adsterraSmartlink: cleanSmartlink,
       });
     } catch (err) {
       showToast('err', err instanceof Error ? err.message : 'Failed to save Premium Ads Settings.');
@@ -2127,25 +2131,25 @@ export const AdminPanel: React.FC = () => {
 
                   <div className="md:col-span-3">
                     <label
-                      htmlFor="admin-adsgram-block-id"
+                      htmlFor="admin-adsterra-smartlink"
                       className="block text-xs font-semibold text-zinc-300 mb-1.5"
                     >
-                      Adsgram Block ID / UnitID
+                      Adsterra Smartlink URL
                     </label>
                     <input
-                      id="admin-adsgram-block-id"
-                      type="text"
+                      id="admin-adsterra-smartlink"
+                      type="url"
                       required
-                      value={adsgramBlockId}
+                      value={adsterraSmartlink}
                       onChange={(e) => {
-                        setAdsgramBlockId(e.target.value);
+                        setAdsterraSmartlink(e.target.value);
                         setAdsSavedMsg(null);
                       }}
-                      placeholder={DEFAULT_ADSGRAM_BLOCK_ID}
-                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-sm"
+                      placeholder={DEFAULT_ADSTERRA_SMARTLINK}
+                      className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
                     />
                     <p className="mt-1 text-[11px] text-zinc-500">
-                      Adsgram Rewarded Ad SDK (sad.adsgram.ai/js/sad.min.js) initializes AdController with this Block ID (default {DEFAULT_ADSGRAM_BLOCK_ID}) and shows the Claim button after the user finishes watching the ad.
+                      Opens via Telegram.WebApp.openLink() when Start is clicked, runs a 15-second watch countdown, enables Claim, and enforces a 30-second cooldown after Claim.
                     </p>
                   </div>
                 </div>

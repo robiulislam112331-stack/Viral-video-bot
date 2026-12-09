@@ -276,7 +276,7 @@ async function startServer() {
     },
   ];
 
-  // --- Server-Side Ad Session Verification (Adsgram Rewarded SDK completion) ---
+  // --- Server-Side Ad Session Verification (Adsterra Smartlink completion) ---
 
   const AD_SESSION_TTL_MS = 15 * 60 * 1000;
   const NO_AD_AVAILABLE_MSG = 'No ad available right now, try again shortly';
@@ -394,7 +394,7 @@ async function startServer() {
     const adLoaded = body.adLoaded === true;
     const adImpression = body.adImpression === true;
     const sdkProvider =
-      typeof body.sdkProvider === 'string' ? body.sdkProvider.slice(0, 40) : 'Adsgram';
+      typeof body.sdkProvider === 'string' ? body.sdkProvider.slice(0, 40) : 'Adsterra';
 
     const session = adWatchSessions.get(sessionId);
     if (

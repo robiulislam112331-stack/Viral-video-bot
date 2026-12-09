@@ -106,10 +106,10 @@
         "perAdClickReward": { "type": "number" },
         "dailyAdsLimitPerUser": { "type": "number" },
         "adsSlotPriceForAdvertiser": { "type": "number" },
-        "adsgramBlockId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adsterraSmartlink": { "type": "string", "minLength": 8, "maxLength": 500 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["premiumAdsEnabled", "premiumAdsBudget", "perAdViewReward", "dailyAdsLimitPerUser", "adsgramBlockId"]
+      "required": ["premiumAdsEnabled", "premiumAdsBudget", "perAdViewReward", "dailyAdsLimitPerUser", "adsterraSmartlink"]
     },
     "WithdrawRequest": {
       "title": "WithdrawRequest",

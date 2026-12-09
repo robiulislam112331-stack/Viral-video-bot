@@ -1,6 +1,6 @@
 export type EarnMoneyTab = 'home' | 'tasks' | 'refer' | 'withdraw';
 
-export type AdFlowStatus = 'idle' | 'loading' | 'ready_to_claim' | 'claiming' | 'cooldown';
+export type AdFlowStatus = 'idle' | 'watching' | 'ready_to_claim' | 'claiming' | 'cooldown';
 
 export type ModalType =
   | null
@@ -56,7 +56,7 @@ export interface EarnMoneyConfig {
   perAdClickReward: number;
   dailyAdsLimitPerUser: number;
   adsSlotPriceForAdvertiser: number;
-  adsgramBlockId: string;
+  adsterraSmartlink: string;
 
   // 3. Maintenance Mode Settings
   maintenanceMode: boolean;

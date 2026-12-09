@@ -41,11 +41,12 @@ import type {
 } from './types/earnMoney';
 import {
   AD_COOLDOWN_SECONDS,
-  DEFAULT_ADSGRAM_BLOCK_ID,
+  AD_WATCH_SECONDS,
+  formatRewardDisplay,
   getAdCooldownRemainingSeconds,
-  invokeAdsgramRewardedAd,
-  isAdsgramAdInFlight,
   NO_AD_AVAILABLE_MESSAGE,
+  normalizeAdsterraSmartlink,
+  openAdsterraSmartlink,
   startAdCooldown,
 } from './utils/adVerification';
 import {
@@ -136,6 +137,7 @@ const EarnMoneyApp: React.FC = () => {
   const [adFlowStatus, setAdFlowStatus] = useState<AdFlowStatus>(() =>
     getAdCooldownRemainingSeconds() > 0 ? 'cooldown' : 'idle'
   );
+  const [adWatchRemaining, setAdWatchRemaining] = useState<number>(0);
   const [adCooldownRemaining, setAdCooldownRemaining] = useState<number>(() =>
     getAdCooldownRemainingSeconds()
   );
@@ -152,9 +154,12 @@ const EarnMoneyApp: React.FC = () => {
   const stateRef = useRef<EarnMoneyState>(state);
   stateRef.current = state;
   const userEnsuredRef = useRef(false);
-  const startAdLockRef = useRef(false);
   const claimAdLockRef = useRef(false);
-  const verifiedWatchTokenRef = useRef<{ nonce: string; slotId: number } | null>(null);
+  const watchStartedAtRef = useRef<number>(0);
+  const watchTargetSlotRef = useRef<number | null>(null);
+  const verifiedWatchTokenRef = useRef<{ nonce: string; slotId: number; readyAtMs: number } | null>(
+    null
+  );
 
   const isMaintenanceAdmin = Boolean(
     config.maintenanceAdminId?.trim() && tgUser.id === config.maintenanceAdminId.trim()
@@ -250,6 +255,37 @@ const EarnMoneyApp: React.FC = () => {
   }, [tgUser.id, tgUser.name, tgUser.avatarUrl, config]);
 
   useEffect(() => {
+    if (adFlowStatus !== 'watching') return;
+    const syncWatchTimer = () => {
+      const startedAt = watchStartedAtRef.current;
+      if (!startedAt) {
+        setAdWatchRemaining(0);
+        setAdFlowStatus('idle');
+        return;
+      }
+      const elapsedSeconds = Math.floor((Date.now() - startedAt) / 1000);
+      const remaining = Math.max(0, AD_WATCH_SECONDS - elapsedSeconds);
+      setAdWatchRemaining(remaining);
+      if (remaining <= 0) {
+        const targetSlot = watchTargetSlotRef.current || 1;
+        verifiedWatchTokenRef.current = {
+          nonce: `watch_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+          slotId: targetSlot,
+          readyAtMs: Date.now(),
+        };
+        setAdReadySlotId(targetSlot);
+        setAdFlowStatus('ready_to_claim');
+        console.log('[Adsterra] 15s watch completed — Claim button is now active', {
+          slotId: targetSlot,
+        });
+      }
+    };
+    syncWatchTimer();
+    const intervalId = window.setInterval(syncWatchTimer, 250);
+    return () => window.clearInterval(intervalId);
+  }, [adFlowStatus]);
+
+  useEffect(() => {
     if (adFlowStatus !== 'cooldown') return;
     const syncTimer = () => {
       const secs = getAdCooldownRemainingSeconds();
@@ -300,10 +336,10 @@ const EarnMoneyApp: React.FC = () => {
   const handleStartAd = useCallback(
     (slotId?: number) => {
       if (
-        startAdLockRef.current ||
+        adFlowStatus !== 'idle' ||
         claimAdLockRef.current ||
-        isAdsgramAdInFlight() ||
-        verifiedWatchTokenRef.current
+        verifiedWatchTokenRef.current ||
+        watchStartedAtRef.current > 0
       ) {
         return;
       }
@@ -339,54 +375,25 @@ const EarnMoneyApp: React.FC = () => {
         dailyLimit,
         Math.max(1, slotId ?? latestState.nextSlotNumber ?? (latestState.dailyAdsCompleted || 0) + 1)
       );
-      const blockId = latestConfig.adsgramBlockId || DEFAULT_ADSGRAM_BLOCK_ID;
+      const smartlinkUrl = normalizeAdsterraSmartlink(latestConfig.adsterraSmartlink);
 
-      startAdLockRef.current = true;
-      verifiedWatchTokenRef.current = null;
-      setAdReadySlotId(null);
-      setAdFlowStatus('loading');
-
-      console.log('[Adsgram] Ad started (Start clicked)', {
+      console.log('[Adsterra] Ad started (Start clicked): opening Smartlink', {
         userId: latestState.userId,
         slotId: targetSlot,
-        blockId,
+        smartlinkUrl,
         rewardAmount: latestConfig.perAdViewReward,
       });
 
-      invokeAdsgramRewardedAd(blockId)
-        .then(() => {
-          console.log('[Adsgram] Ad completed (.then callback triggered) — showing Claim button', {
-            userId: latestState.userId,
-            slotId: targetSlot,
-            blockId,
-          });
-          verifiedWatchTokenRef.current = {
-            nonce: `watch_${Date.now()}_${Math.random().toString(36).slice(2)}`,
-            slotId: targetSlot,
-          };
-          setAdReadySlotId(targetSlot);
-          setAdCooldownRemaining(0);
-          setAdFlowStatus('ready_to_claim');
-        })
-        .catch((err) => {
-          console.warn(
-            '[Adsgram] Ad failed or No Ad Available:',
-            err instanceof Error ? err.message : err
-          );
-          verifiedWatchTokenRef.current = null;
-          setAdReadySlotId(null);
-          if (getAdCooldownRemainingSeconds() <= 0) {
-            startAdCooldown(AD_COOLDOWN_SECONDS);
-          }
-          setAdCooldownRemaining(Math.max(1, getAdCooldownRemainingSeconds()));
-          setAdFlowStatus('cooldown');
-          notify(NO_AD_AVAILABLE_MESSAGE);
-        })
-        .finally(() => {
-          startAdLockRef.current = false;
-        });
+      openAdsterraSmartlink(smartlinkUrl);
+
+      verifiedWatchTokenRef.current = null;
+      watchStartedAtRef.current = Date.now();
+      watchTargetSlotRef.current = targetSlot;
+      setAdReadySlotId(targetSlot);
+      setAdWatchRemaining(AD_WATCH_SECONDS);
+      setAdFlowStatus('watching');
     },
-    [notify]
+    [adFlowStatus, notify]
   );
 
   const handleClaimAd = useCallback(async () => {
@@ -395,12 +402,19 @@ const EarnMoneyApp: React.FC = () => {
       return;
     }
 
+    if (Date.now() - watchStartedAtRef.current < AD_WATCH_SECONDS * 1000) {
+      return;
+    }
+
     const latestConfig = configRef.current;
     const latestState = stateRef.current;
 
     if (!latestConfig.premiumAdsEnabled || latestConfig.premiumAdsBudget <= 0) {
       verifiedWatchTokenRef.current = null;
+      watchStartedAtRef.current = 0;
+      watchTargetSlotRef.current = null;
       setAdReadySlotId(null);
+      setAdWatchRemaining(0);
       setAdFlowStatus('idle');
       notify('Premium Ads Slot Empty');
       return;
@@ -414,7 +428,10 @@ const EarnMoneyApp: React.FC = () => {
     );
     if (latestState.dailyAdsCompleted >= dailyLimit) {
       verifiedWatchTokenRef.current = null;
+      watchStartedAtRef.current = 0;
+      watchTargetSlotRef.current = null;
       setAdReadySlotId(null);
+      setAdWatchRemaining(0);
       setAdFlowStatus('idle');
       notify(`Daily ${dailyLimit} ad slots already completed.`);
       return;
@@ -424,9 +441,12 @@ const EarnMoneyApp: React.FC = () => {
       Math.min(latestConfig.perAdViewReward, latestConfig.premiumAdsBudget).toFixed(4)
     );
     if (rewardAmount <= 0) {
-      console.warn('[Adsgram] Reward skipped: rewardAmount <= 0 in Admin Panel settings');
+      console.warn('[Adsterra] Reward skipped: rewardAmount <= 0 in Admin Panel settings');
       verifiedWatchTokenRef.current = null;
+      watchStartedAtRef.current = 0;
+      watchTargetSlotRef.current = null;
       setAdReadySlotId(null);
+      setAdWatchRemaining(0);
       setAdFlowStatus('idle');
       notify('Premium Ads Slot Empty');
       return;
@@ -436,7 +456,7 @@ const EarnMoneyApp: React.FC = () => {
     setAdFlowStatus('claiming');
 
     try {
-      console.log('[Adsgram] Reward function called (Claim clicked): addBalance', {
+      console.log('[Adsterra] Reward function called (Claim clicked): addBalance', {
         userId: latestState.userId,
         rewardAmount,
         slotId: watchProof.slotId,
@@ -448,12 +468,12 @@ const EarnMoneyApp: React.FC = () => {
         config: latestConfig,
       });
 
-      console.log('[Adsgram] Firestore updated successfully:', txResult);
+      console.log('[Adsterra] Firestore updated successfully:', txResult);
 
       const reloadedState = await fetchUserDocFromServer(latestState.userId, latestConfig);
       if (reloadedState) {
         setState(reloadedState);
-        console.log('[Adsgram] Balance reloaded from Firestore:', {
+        console.log('[Adsterra] Balance reloaded from Firestore:', {
           userId: reloadedState.userId,
           balance: reloadedState.totalBalance,
         });
@@ -470,11 +490,16 @@ const EarnMoneyApp: React.FC = () => {
       }
 
       verifiedWatchTokenRef.current = null;
+      watchStartedAtRef.current = 0;
+      watchTargetSlotRef.current = null;
       setAdReadySlotId(null);
-      setAdFlowStatus('idle');
-      notify(`Reward Added! +${txResult.creditedAmount.toFixed(4)} USDT`);
+      setAdWatchRemaining(0);
+      startAdCooldown(AD_COOLDOWN_SECONDS);
+      setAdCooldownRemaining(AD_COOLDOWN_SECONDS);
+      setAdFlowStatus('cooldown');
+      notify(`Reward Added! +${formatRewardDisplay(txResult.creditedAmount)} USDT`);
     } catch (err) {
-      console.error('[Adsgram] Firestore addBalance transaction failed:', err);
+      console.error('[Adsterra] Firestore addBalance transaction failed:', err);
       setAdFlowStatus('ready_to_claim');
       notify(
         err instanceof Error && err.message
@@ -795,6 +820,7 @@ const EarnMoneyApp: React.FC = () => {
             state={state}
             config={config}
             adFlowStatus={adFlowStatus}
+            adWatchRemaining={adWatchRemaining}
             adCooldownRemaining={adCooldownRemaining}
             adReadySlotId={adReadySlotId}
             onStartAd={handleStartAd}
@@ -809,6 +835,7 @@ const EarnMoneyApp: React.FC = () => {
             state={state}
             config={config}
             adFlowStatus={adFlowStatus}
+            adWatchRemaining={adWatchRemaining}
             adCooldownRemaining={adCooldownRemaining}
             adReadySlotId={adReadySlotId}
             onStartAd={handleStartAd}
@@ -823,6 +850,7 @@ const EarnMoneyApp: React.FC = () => {
             state={state}
             config={config}
             adFlowStatus={adFlowStatus}
+            adWatchRemaining={adWatchRemaining}
             adCooldownRemaining={adCooldownRemaining}
             onStartAd={handleStartAd}
             onClaimAd={handleClaimAd}

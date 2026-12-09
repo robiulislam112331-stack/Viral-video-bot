@@ -21,12 +21,17 @@ import type {
   EarnMoneyState,
   ModalType,
 } from '../../types/earnMoney';
-import { formatAdCooldownTimer, NO_AD_AVAILABLE_MESSAGE } from '../../utils/adVerification';
+import {
+  formatAdCooldownTimer,
+  formatRewardDisplay,
+  NO_AD_AVAILABLE_MESSAGE,
+} from '../../utils/adVerification';
 
 interface TasksViewProps {
   state: EarnMoneyState;
   config: EarnMoneyConfig;
   adFlowStatus: AdFlowStatus;
+  adWatchRemaining: number;
   adCooldownRemaining: number;
   adReadySlotId: number | null;
   onStartAd: (slotId?: number) => void;
@@ -39,6 +44,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   state,
   config,
   adFlowStatus,
+  adWatchRemaining,
   adCooldownRemaining,
   adReadySlotId,
   onStartAd,
@@ -110,7 +116,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
             </div>
           </div>
           <span className="font-mono text-sm font-bold text-[#00944A] tabular-nums whitespace-nowrap">
-            +{config.perAdViewReward.toFixed(4)} USDT
+            +{formatRewardDisplay(config.perAdViewReward)} USDT
           </span>
         </div>
 
@@ -146,7 +152,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
             >
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>
-                Claim +{config.perAdViewReward.toFixed(4)} USDT
+                Claim +{formatRewardDisplay(config.perAdViewReward)} USDT
                 {adReadySlotId ? ` (#${adReadySlotId})` : ''}
               </span>
             </button>
@@ -159,14 +165,15 @@ export const TasksView: React.FC<TasksViewProps> = ({
               <Loader2 className="h-4 w-4 animate-spin" />
               <span>Claiming Reward...</span>
             </button>
-          ) : adFlowStatus === 'loading' ? (
+          ) : adFlowStatus === 'watching' ? (
             <button
               type="button"
               disabled
-              className="mf-btn-green-3d flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold sm:col-span-2 disabled:opacity-75"
+              aria-disabled="true"
+              className="flex min-h-[46px] cursor-not-allowed items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-xs font-extrabold text-slate-400 sm:col-span-2 tabular-nums"
             >
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Loading Ad...</span>
+              <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+              <span>Claim +{formatRewardDisplay(config.perAdViewReward)} USDT</span>
             </button>
           ) : inCooldown ? (
             <button
@@ -194,6 +201,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
             View All Slots
           </button>
         </div>
+
+        {adFlowStatus === 'watching' && (
+          <p className="mt-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-xs font-extrabold text-[#00944A] tabular-nums">
+            Watching Ad... {adWatchRemaining}
+          </p>
+        )}
 
         {inCooldown && (
           <p className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-bold text-amber-800">

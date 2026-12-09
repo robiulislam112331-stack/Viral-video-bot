@@ -19,6 +19,7 @@ interface TelegramWebAppWindow extends Window {
       isVersionAtLeast?: (ver: string) => boolean;
       setHeaderColor?: (color: string) => void;
       setBackgroundColor?: (color: string) => void;
+      openLink?: (url: string, options?: { try_instant_view?: boolean }) => void;
       openTelegramLink?: (url: string) => void;
       initDataUnsafe?: {
         start_param?: string;
