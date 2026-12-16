@@ -163,6 +163,44 @@ export function formatReferralLink(format: string, userId: string): string {
   return `${template}${userId}`;
 }
 
+export const WITHDRAW_RULE_TASK_IDS = [
+  'withdraw_rule_task_1',
+  'withdraw_rule_task_2',
+  'withdraw_rule_task_3',
+] as const;
+
+export const WITHDRAW_REQUIRED_TASKS = 3;
+
+export function getWithdrawTasksProgress(
+  state: Pick<EarnMoneyState, 'completedTaskIds'>
+): {
+  completedCount: number;
+  slots: [boolean, boolean, boolean];
+} {
+  const completedSet = new Set(state.completedTaskIds || []);
+  const slots: [boolean, boolean, boolean] = [
+    completedSet.has(WITHDRAW_RULE_TASK_IDS[0]),
+    completedSet.has(WITHDRAW_RULE_TASK_IDS[1]),
+    completedSet.has(WITHDRAW_RULE_TASK_IDS[2]),
+  ];
+
+  let bonusCredits = (state.completedTaskIds || []).filter(
+    (id) => !WITHDRAW_RULE_TASK_IDS.includes(id as (typeof WITHDRAW_RULE_TASK_IDS)[number])
+  ).length;
+
+  for (let i = 0; i < slots.length && bonusCredits > 0; i++) {
+    if (!slots[i]) {
+      slots[i] = true;
+      bonusCredits -= 1;
+    }
+  }
+
+  return {
+    completedCount: slots.filter(Boolean).length,
+    slots,
+  };
+}
+
 export function isReferActivationComplete(
   state: Pick<
     EarnMoneyState,

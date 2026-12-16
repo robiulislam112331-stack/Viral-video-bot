@@ -4,20 +4,21 @@ import {
   CheckCircle2,
   Clock,
   Lock,
-  ShieldCheck,
   Unlock,
   Wallet,
   XCircle,
 } from 'lucide-react';
-import { deriveTelegramHandle } from '../../data/defaultEarnMoneyState';
+import {
+  getWithdrawTasksProgress,
+  WITHDRAW_REQUIRED_TASKS,
+} from '../../data/defaultEarnMoneyState';
 import type { EarnMoneyConfig, EarnMoneyState } from '../../types/earnMoney';
-import { openExternalTelegramLink } from '../../utils/telegram';
 
 interface WithdrawViewProps {
   state: EarnMoneyState;
   config: EarnMoneyConfig;
   historyRef: React.RefObject<HTMLElement | null>;
-  onJoinChannel: (channel: 'waincomesite' | 'premiumapps') => void;
+  onCompleteWithdrawTask: (taskIndex: 0 | 1 | 2) => void;
   onSubmitWithdraw: (amount: number, address: string) => Promise<{ ok: boolean; message: string }>;
 }
 
@@ -25,7 +26,7 @@ export const WithdrawView: React.FC<WithdrawViewProps> = ({
   state,
   config,
   historyRef,
-  onJoinChannel,
+  onCompleteWithdrawTask,
   onSubmitWithdraw,
 }) => {
   const [amountInput, setAmountInput] = useState('');
@@ -42,12 +43,18 @@ export const WithdrawView: React.FC<WithdrawViewProps> = ({
   const feePercent = Math.min(100, Math.max(0, Number(config.withdrawFeePercent ?? 0)));
 
   const adsWatchedToday = Math.max(0, Number(state.dailyAdsCompleted || 0));
-  const isLocked = requiredAds > 0 && adsWatchedToday < requiredAds;
+  const adsLocked = requiredAds > 0 && adsWatchedToday < requiredAds;
   const adsProgressPct =
     requiredAds > 0 ? Math.min(100, Math.round((adsWatchedToday / requiredAds) * 100)) : 100;
 
-  const channel1Handle = deriveTelegramHandle(config.channel1Url, '@Channel1');
-  const channel2Handle = deriveTelegramHandle(config.channel2Url, '@Channel2');
+  const { completedCount: tasksCompletedCount, slots: taskSlots } = getWithdrawTasksProgress(state);
+  const tasksLocked = tasksCompletedCount < WITHDRAW_REQUIRED_TASKS;
+  const tasksProgressPct = Math.min(
+    100,
+    Math.round((tasksCompletedCount / WITHDRAW_REQUIRED_TASKS) * 100)
+  );
+
+  const isLocked = adsLocked || tasksLocked;
   const pendingWithdrawTotal = (state.withdrawHistory || [])
     .filter((w) => w.status === 'Pending')
     .reduce((sum, w) => sum + (Number(w.amountUsdt) || 0), 0);
@@ -76,7 +83,9 @@ export const WithdrawView: React.FC<WithdrawViewProps> = ({
     if (isLocked) {
       setFeedback({
         type: 'error',
-        text: `Withdraw is LOCKED. Progress: ${adsWatchedToday} / ${requiredAds} Ads Watched.`,
+        text: tasksLocked
+          ? `Withdraw is LOCKED. Progress: ${tasksCompletedCount} / ${WITHDRAW_REQUIRED_TASKS} Tasks Completed.`
+          : `Withdraw is LOCKED. Progress: ${adsWatchedToday} / ${requiredAds} Ads Watched.`,
       });
       return;
     }
@@ -198,10 +207,10 @@ export const WithdrawView: React.FC<WithdrawViewProps> = ({
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 font-extrabold tabular-nums ${
-                    isLocked ? 'text-amber-600' : 'text-[#00944A]'
+                    adsLocked ? 'text-amber-600' : 'text-[#00944A]'
                   }`}
                 >
-                  {isLocked ? (
+                  {adsLocked ? (
                     <Lock className="h-3.5 w-3.5" />
                   ) : (
                     <CheckCircle2 className="h-3.5 w-3.5" />
@@ -217,7 +226,7 @@ export const WithdrawView: React.FC<WithdrawViewProps> = ({
                 <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
-                      isLocked ? 'bg-amber-500' : 'bg-[#00944A]'
+                      adsLocked ? 'bg-amber-500' : 'bg-[#00944A]'
                     }`}
                     style={{ width: `${adsProgressPct}%` }}
                   />
@@ -257,55 +266,67 @@ export const WithdrawView: React.FC<WithdrawViewProps> = ({
               </span>
             </div>
 
-            <a
-              href={config.channel1Url}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => {
-                onJoinChannel('waincomesite');
-                if (openExternalTelegramLink(config.channel1Url)) {
-                  e.preventDefault();
-                }
-              }}
-              className="flex items-center justify-between rounded-2xl bg-[#F6F8FA] px-3.5 py-2.5 text-xs transition-colors hover:bg-emerald-50/60"
-            >
-              <span className="flex items-center gap-2 font-bold text-[#111827]">
-                <ShieldCheck className="h-4 w-4 text-[#00944A]" />
-                <span>{channel1Handle}</span>
-              </span>
-              <span
-                className={`font-extrabold ${
-                  state.joinedWaincomesite ? 'text-[#00944A]' : 'text-amber-600'
-                }`}
-              >
-                {state.joinedWaincomesite ? 'Joined' : 'Join Now'}
-              </span>
-            </a>
+            {/* Required Tasks Unlock Rule */}
+            <div className="rounded-2xl bg-[#F6F8FA] px-3.5 py-3 text-xs space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-[#111827]">Required Tasks</span>
+                <span
+                  className={`inline-flex items-center gap-1 font-extrabold tabular-nums ${
+                    tasksLocked ? 'text-amber-600' : 'text-[#00944A]'
+                  }`}
+                >
+                  {tasksLocked ? (
+                    <Lock className="h-3.5 w-3.5" />
+                  ) : (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {tasksCompletedCount} / {WITHDRAW_REQUIRED_TASKS} Tasks Completed
+                  </span>
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    tasksLocked ? 'bg-amber-500' : 'bg-[#00944A]'
+                  }`}
+                  style={{ width: `${tasksProgressPct}%` }}
+                />
+              </div>
+            </div>
 
-            <a
-              href={config.channel2Url}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => {
-                onJoinChannel('premiumapps');
-                if (openExternalTelegramLink(config.channel2Url)) {
-                  e.preventDefault();
-                }
-              }}
-              className="flex items-center justify-between rounded-2xl bg-[#F6F8FA] px-3.5 py-2.5 text-xs transition-colors hover:bg-emerald-50/60"
-            >
-              <span className="flex items-center gap-2 font-bold text-[#111827]">
-                <ShieldCheck className="h-4 w-4 text-[#00944A]" />
-                <span>{channel2Handle}</span>
-              </span>
-              <span
-                className={`font-extrabold ${
-                  state.joinedPremiumApps ? 'text-[#00944A]' : 'text-amber-600'
-                }`}
-              >
-                {state.joinedPremiumApps ? 'Joined' : 'Join Now'}
-              </span>
-            </a>
+            {([0, 1, 2] as const).map((taskIndex) => {
+              const isTaskDone = taskSlots[taskIndex];
+              return (
+                <button
+                  key={taskIndex}
+                  type="button"
+                  disabled={isTaskDone}
+                  onClick={() => onCompleteWithdrawTask(taskIndex)}
+                  className={`flex w-full items-center justify-between rounded-2xl bg-[#F6F8FA] px-3.5 py-2.5 text-xs transition-colors ${
+                    isTaskDone
+                      ? 'cursor-default opacity-90'
+                      : 'hover:bg-emerald-50/60 cursor-pointer'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 font-bold text-[#111827]">
+                    {isTaskDone ? (
+                      <CheckCircle2 className="h-4 w-4 text-[#00944A]" />
+                    ) : (
+                      <Clock className="h-4 w-4 text-amber-600" />
+                    )}
+                    <span>Task {taskIndex + 1}</span>
+                  </span>
+                  <span
+                    className={`font-extrabold ${
+                      isTaskDone ? 'text-[#00944A]' : 'text-amber-600'
+                    }`}
+                  >
+                    {isTaskDone ? 'Completed' : 'Complete'}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </section>
 

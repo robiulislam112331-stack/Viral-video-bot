@@ -21,6 +21,7 @@ interface TelegramWebAppWindow extends Window {
       setBackgroundColor?: (color: string) => void;
       openLink?: (url: string, options?: { try_instant_view?: boolean }) => void;
       openTelegramLink?: (url: string) => void;
+      showAlert?: (message: string) => void;
       initDataUnsafe?: {
         start_param?: string;
         user?: {
@@ -133,6 +134,28 @@ export function openExternalTelegramLink(url: string): boolean {
       return true;
     } catch {
       // fall through to anchor navigation
+    }
+  }
+
+  return false;
+}
+
+export function showTelegramAlert(message: string): boolean {
+  if (typeof window === 'undefined') return false;
+  const win = window as unknown as TelegramWebAppWindow;
+  const tg = win.Telegram?.WebApp;
+
+  if (
+    tg &&
+    typeof tg.showAlert === 'function' &&
+    typeof tg.isVersionAtLeast === 'function' &&
+    tg.isVersionAtLeast('6.2')
+  ) {
+    try {
+      tg.showAlert(message);
+      return true;
+    } catch {
+      // fall back to inline UI alert
     }
   }
 

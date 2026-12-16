@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   ExternalLink,
   Gift,
@@ -14,6 +15,7 @@ export interface ForceJoinGateProps {
   config: EarnMoneyConfig;
   joinedWaincomesite: boolean;
   joinedPremiumApps: boolean;
+  verifyAlert?: string | null;
   onJoinChannel: (channel: 'waincomesite' | 'premiumapps') => void;
   onVerifyMembership: () => void;
 }
@@ -22,6 +24,7 @@ export const ForceJoinGate: React.FC<ForceJoinGateProps> = ({
   config,
   joinedWaincomesite,
   joinedPremiumApps,
+  verifyAlert,
   onJoinChannel,
   onVerifyMembership,
 }) => {
@@ -123,6 +126,16 @@ export const ForceJoinGate: React.FC<ForceJoinGateProps> = ({
             })}
           </div>
         </section>
+
+        {verifyAlert && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900 shadow-sm"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <span>{verifyAlert}</span>
+          </div>
+        )}
 
         {/* Verify & Continue Button Outside Card */}
         <button

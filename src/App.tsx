@@ -15,14 +15,18 @@ import {
   createInitialEarnMoneyState,
   DEFAULT_EARNMONEY_CONFIG,
   formatReferralLink,
+  getWithdrawTasksProgress,
   isReferActivationComplete,
   isTaskCompletedForUser,
+  WITHDRAW_REQUIRED_TASKS,
+  WITHDRAW_RULE_TASK_IDS,
 } from './data/defaultEarnMoneyState';
 import {
   activateReferInFirestore,
   addBalance,
   addCustomTaskInFirestore,
   completeTaskInFirestore,
+  completeWithdrawRuleTaskInFirestore,
   ensureUserDocInFirestore,
   fetchAppConfigFromServer,
   fetchUserDocFromServer,
@@ -52,6 +56,7 @@ import {
 import {
   initTelegramWebApp,
   openExternalTelegramLink,
+  showTelegramAlert,
 } from './utils/telegram';
 
 function getLocalUserStateKey(uid: string): string {
@@ -145,10 +150,12 @@ const EarnMoneyApp: React.FC = () => {
   const [showHomeInterstitial, setShowHomeInterstitial] = useState(false);
   const [homeAdTriggerCount, setHomeAdTriggerCount] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [verifyGateAlert, setVerifyGateAlert] = useState<string | null>(null);
   const [scrollHistoryQueued, setScrollHistoryQueued] = useState(false);
 
   const historyRef = useRef<HTMLElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const verifyClickFallbackRef = useRef<number>(0);
   const configRef = useRef<EarnMoneyConfig>(config);
   configRef.current = config;
   const stateRef = useRef<EarnMoneyState>(state);
@@ -624,6 +631,45 @@ const EarnMoneyApp: React.FC = () => {
       notify(config.maintenanceMessage);
       return;
     }
+
+    let currentCount = verifyClickFallbackRef.current;
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = window.localStorage.getItem('verifyClickCount');
+        const parsed = Number.parseInt(stored || '0', 10);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          currentCount = Math.max(currentCount, parsed);
+        }
+      } catch {
+        // ignore storage restrictions
+      }
+    }
+
+    if (currentCount < 1) {
+      const nextCount = currentCount + 1;
+      verifyClickFallbackRef.current = nextCount;
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem('verifyClickCount', String(nextCount));
+        } catch {
+          // ignore storage restrictions
+        }
+      }
+      const alertMessage = 'Please join both channels first, then click Verify again';
+      setVerifyGateAlert(alertMessage);
+      showTelegramAlert(alertMessage);
+      return;
+    }
+
+    verifyClickFallbackRef.current = 0;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('verifyClickCount', '0');
+      } catch {
+        // ignore storage restrictions
+      }
+    }
+    setVerifyGateAlert(null);
     setActiveTab('home');
     setEnteredApp(true);
     notify(`Welcome to ${config.botName}!`);
@@ -653,10 +699,61 @@ const EarnMoneyApp: React.FC = () => {
       });
   };
 
+  const handleCompleteWithdrawTask = (taskIndex: 0 | 1 | 2) => {
+    const taskId = WITHDRAW_RULE_TASK_IDS[taskIndex];
+    const { slots } = getWithdrawTasksProgress(state);
+    if (slots[taskIndex]) return;
+
+    const candidateUrl = state.bonusTasks[taskIndex]?.url;
+    if (candidateUrl) {
+      if (!openExternalTelegramLink(candidateUrl)) {
+        openAdsterraSmartlink(candidateUrl);
+      }
+    } else {
+      openAdsterraSmartlink(config.adsterraSmartlink);
+    }
+
+    const now = Date.now();
+    setState((prev) => {
+      const nextCompletedIds = Array.from(new Set([...(prev.completedTaskIds || []), taskId]));
+      return {
+        ...prev,
+        completedTaskIds: nextCompletedIds,
+        tasksCompletedCount: Math.max(prev.tasksCompletedCount ?? 0, nextCompletedIds.length),
+        taskCompletions: {
+          ...(prev.taskCompletions || {}),
+          [taskId]: now,
+          [`${taskId}__count`]: 1,
+        },
+      };
+    });
+
+    void completeWithdrawRuleTaskInFirestore({
+      userId: state.userId,
+      taskId,
+      currentState: state,
+      config,
+    })
+      .then(() => {
+        notify(`Task ${taskIndex + 1} completed!`);
+      })
+      .catch(() => {
+        notify(`Task ${taskIndex + 1} completed!`);
+      });
+  };
+
   const handleSubmitWithdraw = async (
     amount: number,
     address: string
   ): Promise<{ ok: boolean; message: string }> => {
+    const { completedCount: tasksCompletedCount } = getWithdrawTasksProgress(state);
+    if (tasksCompletedCount < WITHDRAW_REQUIRED_TASKS) {
+      return {
+        ok: false,
+        message: `Withdraw is locked. ${tasksCompletedCount} / ${WITHDRAW_REQUIRED_TASKS} Tasks Completed.`,
+      };
+    }
+
     const requiredAds = Math.max(0, Math.floor(Number(config.withdrawRequiredAds ?? 0)));
     const adsWatchedToday = Math.max(0, Number(state.dailyAdsCompleted || 0));
     if (requiredAds > 0 && adsWatchedToday < requiredAds) {
@@ -789,6 +886,7 @@ const EarnMoneyApp: React.FC = () => {
         config={config}
         joinedWaincomesite={state.joinedWaincomesite}
         joinedPremiumApps={state.joinedPremiumApps}
+        verifyAlert={verifyGateAlert}
         onJoinChannel={handleJoinChannel}
         onVerifyMembership={handleVerifyGate}
       />
@@ -866,7 +964,7 @@ const EarnMoneyApp: React.FC = () => {
             state={state}
             config={config}
             historyRef={historyRef}
-            onJoinChannel={handleJoinChannel}
+            onCompleteWithdrawTask={handleCompleteWithdrawTask}
             onSubmitWithdraw={handleSubmitWithdraw}
           />
         )}

@@ -1167,6 +1167,37 @@ export async function completeTaskInFirestore(params: {
   }
 }
 
+export async function completeWithdrawRuleTaskInFirestore(params: {
+  userId: string;
+  taskId: string;
+  currentState: EarnMoneyState;
+  config: EarnMoneyConfig;
+}): Promise<void> {
+  const { userId, taskId, currentState, config } = params;
+  const uid = sanitizeId(userId, '');
+  const userPath = `${USERS_COLLECTION}/${uid}`;
+  const userRef = doc(db, USERS_COLLECTION, uid);
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+
+  try {
+    await updateDoc(userRef, {
+      completedTaskIds: arrayUnion(taskId),
+      [`taskCompletions.${taskId}`]: now,
+      [`taskCompletions.${taskId}__count`]: 1,
+      lastActiveAt: nowIso,
+    });
+
+    const nextIds = Array.from(new Set([...(currentState.completedTaskIds || []), taskId]));
+    await syncReferrerProgressInFirestore(
+      { ...currentState, completedTaskIds: nextIds },
+      config
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, userPath);
+  }
+}
+
 export async function addCustomTaskInFirestore(params: {
   userId: string;
   taskInput: Omit<BonusTaskItem, 'id' | 'completed'>;
