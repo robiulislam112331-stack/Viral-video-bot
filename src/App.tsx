@@ -3,7 +3,6 @@ import { CheckCircle2, ShieldAlert, Wrench } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel';
 import { BottomNav } from './components/earnmoney/BottomNav';
 import { ForceJoinGate } from './components/earnmoney/ForceJoinGate';
-import { HomeInterstitialAd } from './components/earnmoney/HomeInterstitialAd';
 import { HomeView } from './components/earnmoney/HomeView';
 import { Modals } from './components/earnmoney/Modals';
 import { ReferView } from './components/earnmoney/ReferView';
@@ -44,12 +43,10 @@ import type {
   ModalType,
 } from './types/earnMoney';
 import {
-  AD_WATCH_SECONDS,
   clearAdCooldown,
   formatRewardDisplay,
   NO_AD_AVAILABLE_MESSAGE,
-  normalizeAdsterraSmartlink,
-  openAdsterraSmartlink,
+  showMonetagRewardedAd,
 } from './utils/adVerification';
 import {
   initTelegramWebApp,
@@ -138,10 +135,7 @@ const EarnMoneyApp: React.FC = () => {
   const [activeTab, setActiveTab] = useState<EarnMoneyTab>('home');
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [adFlowStatus, setAdFlowStatus] = useState<AdFlowStatus>('idle');
-  const [adWatchRemaining, setAdWatchRemaining] = useState<number>(0);
-  const [adReadySlotId, setAdReadySlotId] = useState<number | null>(null);
-  const [showHomeInterstitial, setShowHomeInterstitial] = useState(false);
-  const [homeAdTriggerCount, setHomeAdTriggerCount] = useState(0);
+  const [adErrorMsg, setAdErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [verifyGateAlert, setVerifyGateAlert] = useState<string | null>(null);
   const [scrollHistoryQueued, setScrollHistoryQueued] = useState(false);
@@ -154,12 +148,7 @@ const EarnMoneyApp: React.FC = () => {
   const stateRef = useRef<EarnMoneyState>(state);
   stateRef.current = state;
   const userEnsuredRef = useRef(false);
-  const claimAdLockRef = useRef(false);
-  const watchStartedAtRef = useRef<number>(0);
-  const watchTargetSlotRef = useRef<number | null>(null);
-  const verifiedWatchTokenRef = useRef<{ nonce: string; slotId: number; readyAtMs: number } | null>(
-    null
-  );
+  const adActionLockRef = useRef(false);
 
   const isMaintenanceAdmin = Boolean(
     config.maintenanceAdminId?.trim() && tgUser.id === config.maintenanceAdminId.trim()
@@ -255,37 +244,6 @@ const EarnMoneyApp: React.FC = () => {
   }, [tgUser.id, tgUser.name, tgUser.avatarUrl, config]);
 
   useEffect(() => {
-    if (adFlowStatus !== 'watching') return;
-    const syncWatchTimer = () => {
-      const startedAt = watchStartedAtRef.current;
-      if (!startedAt) {
-        setAdWatchRemaining(0);
-        setAdFlowStatus('idle');
-        return;
-      }
-      const elapsedSeconds = Math.floor((Date.now() - startedAt) / 1000);
-      const remaining = Math.max(0, AD_WATCH_SECONDS - elapsedSeconds);
-      setAdWatchRemaining(remaining);
-      if (remaining <= 0) {
-        const targetSlot = watchTargetSlotRef.current || 1;
-        verifiedWatchTokenRef.current = {
-          nonce: `watch_${Date.now()}_${Math.random().toString(36).slice(2)}`,
-          slotId: targetSlot,
-          readyAtMs: Date.now(),
-        };
-        setAdReadySlotId(targetSlot);
-        setAdFlowStatus('ready_to_claim');
-        console.log('[Adsterra] 15s watch completed — Claim button is now active', {
-          slotId: targetSlot,
-        });
-      }
-    };
-    syncWatchTimer();
-    const intervalId = window.setInterval(syncWatchTimer, 250);
-    return () => window.clearInterval(intervalId);
-  }, [adFlowStatus]);
-
-  useEffect(() => {
     clearAdCooldown();
   }, []);
 
@@ -299,12 +257,6 @@ const EarnMoneyApp: React.FC = () => {
   }, [activeTab, scrollHistoryQueued]);
 
   const handleNavigateTab = (tab: EarnMoneyTab, scrollToHistory = false) => {
-    if (tab === 'home') {
-      // Every Home click shows a full-screen Interstitial Ad first (no limit, no cooldown)
-      setHomeAdTriggerCount((prev) => prev + 1);
-      setShowHomeInterstitial(true);
-      return;
-    }
     setActiveTab(tab);
     if (tab === 'withdraw' && scrollToHistory) {
       setScrollHistoryQueued(true);
@@ -313,24 +265,13 @@ const EarnMoneyApp: React.FC = () => {
     }
   };
 
-  const handleCloseHomeInterstitial = () => {
-    setShowHomeInterstitial(false);
-    setActiveTab('home');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
   const handleOpenModal = useCallback((modal: ModalType) => {
     setActiveModal(modal);
   }, []);
 
   const handleStartAd = useCallback(
-    (slotId?: number) => {
-      if (
-        adFlowStatus !== 'idle' ||
-        claimAdLockRef.current ||
-        verifiedWatchTokenRef.current ||
-        watchStartedAtRef.current > 0
-      ) {
+    async (slotId?: number) => {
+      if (adActionLockRef.current || adFlowStatus !== 'idle') {
         return;
       }
 
@@ -338,6 +279,7 @@ const EarnMoneyApp: React.FC = () => {
       const latestState = stateRef.current;
 
       if (!latestConfig.premiumAdsEnabled || latestConfig.premiumAdsBudget <= 0) {
+        setAdErrorMsg(NO_AD_AVAILABLE_MESSAGE);
         notify('Premium Ads Slot Empty');
         return;
       }
@@ -353,148 +295,83 @@ const EarnMoneyApp: React.FC = () => {
         return;
       }
 
+      const rewardAmount = Number(
+        Math.min(latestConfig.perAdViewReward, latestConfig.premiumAdsBudget).toFixed(4)
+      );
+      if (rewardAmount <= 0) {
+        console.warn('[Monetag] Reward skipped: rewardAmount <= 0 in Admin Panel settings');
+        setAdErrorMsg(NO_AD_AVAILABLE_MESSAGE);
+        notify('Premium Ads Slot Empty');
+        return;
+      }
+
       const targetSlot = Math.min(
         dailyLimit,
         Math.max(1, slotId ?? latestState.nextSlotNumber ?? (latestState.dailyAdsCompleted || 0) + 1)
       );
-      const smartlinkUrl = normalizeAdsterraSmartlink(latestConfig.adsterraSmartlink);
-      if (!smartlinkUrl) {
-        notify(NO_AD_AVAILABLE_MESSAGE);
-        return;
-      }
 
-      console.log('[Adsterra] Ad started (Start clicked): opening Smartlink', {
+      adActionLockRef.current = true;
+      setAdErrorMsg(null);
+      setAdFlowStatus('loading');
+
+      console.log('[Monetag] Ad started (Watch Ad clicked): calling show_12394698()', {
         userId: latestState.userId,
         slotId: targetSlot,
-        smartlinkUrl,
-        rewardAmount: latestConfig.perAdViewReward,
+        rewardAmount,
       });
 
-      openAdsterraSmartlink(smartlinkUrl);
+      showMonetagRewardedAd()
+        .then(async () => {
+          console.log('[Monetag] Ad completed, calling addBalance reward function', {
+            userId: latestState.userId,
+            slotId: targetSlot,
+            rewardAmount,
+          });
+          setAdFlowStatus('claiming');
 
-      verifiedWatchTokenRef.current = null;
-      watchStartedAtRef.current = Date.now();
-      watchTargetSlotRef.current = targetSlot;
-      setAdReadySlotId(targetSlot);
-      setAdWatchRemaining(AD_WATCH_SECONDS);
-      setAdFlowStatus('watching');
+          const txResult = await addBalance(latestState.userId, rewardAmount, {
+            slotId: targetSlot,
+            currentState: latestState,
+            config: latestConfig,
+          });
+
+          console.log('[Monetag] Firestore updated successfully:', txResult);
+
+          const reloadedState = await fetchUserDocFromServer(latestState.userId, latestConfig);
+          if (reloadedState) {
+            setState(reloadedState);
+            console.log('[Monetag] Balance reloaded from Firestore:', {
+              userId: reloadedState.userId,
+              balance: reloadedState.totalBalance,
+              dailyAdsCompleted: reloadedState.dailyAdsCompleted,
+            });
+          } else {
+            setState((prev) => ({
+              ...prev,
+              balance: txResult.newBalance,
+              totalBalance: txResult.newBalance,
+              totalIncome: Number((prev.totalIncome + txResult.creditedAmount).toFixed(4)),
+              dailyAdsCompleted: Math.min(dailyLimit, (prev.dailyAdsCompleted || 0) + 1),
+              dailyAdCount: (prev.dailyAdCount || 0) + 1,
+              adsWatchedTotal: (prev.adsWatchedTotal || 0) + 1,
+            }));
+          }
+
+          setAdFlowStatus('idle');
+          notify(`Reward Added! +${formatRewardDisplay(txResult.creditedAmount)} USDT`);
+        })
+        .catch((err) => {
+          console.warn('[Monetag] Ad unavailable or failed:', err);
+          setAdFlowStatus('idle');
+          setAdErrorMsg(NO_AD_AVAILABLE_MESSAGE);
+          notify(NO_AD_AVAILABLE_MESSAGE);
+        })
+        .finally(() => {
+          adActionLockRef.current = false;
+        });
     },
     [adFlowStatus, notify]
   );
-
-  const handleClaimAd = useCallback(async () => {
-    const watchProof = verifiedWatchTokenRef.current;
-    if (!watchProof || claimAdLockRef.current) {
-      return;
-    }
-
-    if (Date.now() - watchStartedAtRef.current < AD_WATCH_SECONDS * 1000) {
-      return;
-    }
-
-    const latestConfig = configRef.current;
-    const latestState = stateRef.current;
-
-    if (!latestConfig.premiumAdsEnabled || latestConfig.premiumAdsBudget <= 0) {
-      verifiedWatchTokenRef.current = null;
-      watchStartedAtRef.current = 0;
-      watchTargetSlotRef.current = null;
-      setAdReadySlotId(null);
-      setAdWatchRemaining(0);
-      setAdFlowStatus('idle');
-      notify('Premium Ads Slot Empty');
-      return;
-    }
-
-    const dailyLimit = Math.max(
-      1,
-      Number(latestConfig.dailyAdsLimitPerUser) ||
-        Number(latestState.dailyAdsTotal) ||
-        DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser
-    );
-    if (latestState.dailyAdsCompleted >= dailyLimit) {
-      verifiedWatchTokenRef.current = null;
-      watchStartedAtRef.current = 0;
-      watchTargetSlotRef.current = null;
-      setAdReadySlotId(null);
-      setAdWatchRemaining(0);
-      setAdFlowStatus('idle');
-      notify(`Daily ${dailyLimit} ad slots already completed.`);
-      return;
-    }
-
-    const rewardAmount = Number(
-      Math.min(latestConfig.perAdViewReward, latestConfig.premiumAdsBudget).toFixed(4)
-    );
-    if (rewardAmount <= 0) {
-      console.warn('[Adsterra] Reward skipped: rewardAmount <= 0 in Admin Panel settings');
-      verifiedWatchTokenRef.current = null;
-      watchStartedAtRef.current = 0;
-      watchTargetSlotRef.current = null;
-      setAdReadySlotId(null);
-      setAdWatchRemaining(0);
-      setAdFlowStatus('idle');
-      notify('Premium Ads Slot Empty');
-      return;
-    }
-
-    claimAdLockRef.current = true;
-    setAdFlowStatus('claiming');
-
-    try {
-      console.log('[Adsterra] Reward function called (Claim clicked): addBalance', {
-        userId: latestState.userId,
-        rewardAmount,
-        slotId: watchProof.slotId,
-      });
-
-      const txResult = await addBalance(latestState.userId, rewardAmount, {
-        slotId: watchProof.slotId,
-        currentState: latestState,
-        config: latestConfig,
-      });
-
-      console.log('[Adsterra] Firestore updated successfully:', txResult);
-
-      const reloadedState = await fetchUserDocFromServer(latestState.userId, latestConfig);
-      if (reloadedState) {
-        setState(reloadedState);
-        console.log('[Adsterra] Balance reloaded from Firestore:', {
-          userId: reloadedState.userId,
-          balance: reloadedState.totalBalance,
-        });
-      } else {
-        setState((prev) => ({
-          ...prev,
-          balance: txResult.newBalance,
-          totalBalance: txResult.newBalance,
-          totalIncome: Number((prev.totalIncome + txResult.creditedAmount).toFixed(4)),
-          dailyAdsCompleted: Math.min(dailyLimit, (prev.dailyAdsCompleted || 0) + 1),
-          dailyAdCount: (prev.dailyAdCount || 0) + 1,
-          adsWatchedTotal: (prev.adsWatchedTotal || 0) + 1,
-        }));
-      }
-
-      verifiedWatchTokenRef.current = null;
-      watchStartedAtRef.current = 0;
-      watchTargetSlotRef.current = null;
-      setAdReadySlotId(null);
-      setAdWatchRemaining(0);
-      clearAdCooldown();
-      setAdFlowStatus('idle');
-      notify(`Reward Added! +${formatRewardDisplay(txResult.creditedAmount)} USDT`);
-    } catch (err) {
-      console.error('[Adsterra] Firestore addBalance transaction failed:', err);
-      setAdFlowStatus('ready_to_claim');
-      notify(
-        err instanceof Error && err.message
-          ? err.message
-          : 'Unable to credit reward. Please try again.'
-      );
-    } finally {
-      claimAdLockRef.current = false;
-    }
-  }, [notify]);
 
   const handleCompleteBonusTask = (task: BonusTaskItem) => {
     const now = Date.now();
@@ -685,10 +562,8 @@ const EarnMoneyApp: React.FC = () => {
     const candidateUrl = state.bonusTasks[taskIndex]?.url;
     if (candidateUrl) {
       if (!openExternalTelegramLink(candidateUrl)) {
-        openAdsterraSmartlink(candidateUrl);
+        window.open(candidateUrl, '_blank', 'noopener,noreferrer');
       }
-    } else {
-      openAdsterraSmartlink(config.adsterraSmartlink);
     }
 
     const now = Date.now();
@@ -896,10 +771,8 @@ const EarnMoneyApp: React.FC = () => {
             state={state}
             config={config}
             adFlowStatus={adFlowStatus}
-            adWatchRemaining={adWatchRemaining}
-            adReadySlotId={adReadySlotId}
+            adErrorMsg={adErrorMsg}
             onStartAd={handleStartAd}
-            onClaimAd={handleClaimAd}
             onNavigateTab={handleNavigateTab}
             onOpenModal={handleOpenModal}
           />
@@ -910,10 +783,8 @@ const EarnMoneyApp: React.FC = () => {
             state={state}
             config={config}
             adFlowStatus={adFlowStatus}
-            adWatchRemaining={adWatchRemaining}
-            adReadySlotId={adReadySlotId}
+            adErrorMsg={adErrorMsg}
             onStartAd={handleStartAd}
-            onClaimAd={handleClaimAd}
             onOpenModal={handleOpenModal}
             onCompleteBonusTask={handleCompleteBonusTask}
           />
@@ -924,9 +795,7 @@ const EarnMoneyApp: React.FC = () => {
             state={state}
             config={config}
             adFlowStatus={adFlowStatus}
-            adWatchRemaining={adWatchRemaining}
             onStartAd={handleStartAd}
-            onClaimAd={handleClaimAd}
             onCopyInviteLink={handleCopyInviteLink}
             onJoinChannel={handleJoinChannel}
             onVerifyActivate={handleVerifyActivate}
@@ -957,13 +826,6 @@ const EarnMoneyApp: React.FC = () => {
         onNavigateTab={handleNavigateTab}
         onOpenModal={handleOpenModal}
         onNotify={notify}
-      />
-
-      <HomeInterstitialAd
-        open={showHomeInterstitial}
-        triggerCount={homeAdTriggerCount}
-        config={config}
-        onCloseToHome={handleCloseHomeInterstitial}
       />
 
       <BottomNav activeTab={activeTab} onSelectTab={handleNavigateTab} />

@@ -5,17 +5,16 @@ import {
 
 export { DEFAULT_ADSTERRA_SMARTLINK, normalizeAdsterraSmartlink };
 
-export const AD_WATCH_SECONDS = 15;
-export const NO_AD_AVAILABLE_MESSAGE = 'No ad available';
+export const MONETAG_ZONE_ID = '12394698';
+export const MONETAG_SDK_NAME = 'show_12394698';
+export const NO_AD_AVAILABLE_MESSAGE = 'No ad available, try again';
 
 const COOLDOWN_STORAGE_KEY = 'earnmoney_ad_cooldown_until';
 
-interface AdsterraWindow extends Window {
-  Telegram?: {
-    WebApp?: {
-      openLink?: (url: string, options?: { try_instant_view?: boolean }) => void;
-    };
-  };
+type MonetagShowFn = () => Promise<unknown>;
+
+interface MonetagWindow extends Window {
+  show_12394698?: MonetagShowFn;
 }
 
 export function clearAdCooldown(): void {
@@ -32,35 +31,55 @@ export function formatRewardDisplay(amount: number): string {
   return fixed4.replace(/(\.\d{2})0+$/, '$1').replace(/(\.\d{3})0$/, '$1');
 }
 
-/**
- * Opens the Adsterra Smartlink in an external tab using Telegram.WebApp.openLink(),
- * with a clean window.open fallback outside Telegram WebApp.
- */
-export function openAdsterraSmartlink(rawUrl?: string): { opened: boolean; url: string } {
-  const url = normalizeAdsterraSmartlink(rawUrl);
+function waitForMonetagSdk(timeoutMs = 6000): Promise<MonetagShowFn> {
   if (typeof window === 'undefined') {
-    return { opened: false, url };
+    return Promise.reject(new Error(NO_AD_AVAILABLE_MESSAGE));
   }
 
-  const win = window as unknown as AdsterraWindow;
-  const webApp = win.Telegram?.WebApp;
-
-  if (webApp && typeof webApp.openLink === 'function') {
-    try {
-      webApp.openLink(url);
-      console.log('[Adsterra] Opened Smartlink via Telegram.WebApp.openLink():', url);
-      return { opened: true, url };
-    } catch (err) {
-      console.warn('[Adsterra] Telegram.WebApp.openLink failed, falling back to window.open:', err);
-    }
+  const win = window as unknown as MonetagWindow;
+  if (typeof win.show_12394698 === 'function') {
+    return Promise.resolve(win.show_12394698);
   }
 
+  return new Promise((resolve, reject) => {
+    const startedAt = Date.now();
+    const intervalId = window.setInterval(() => {
+      const fn = (window as unknown as MonetagWindow).show_12394698;
+      if (typeof fn === 'function') {
+        window.clearInterval(intervalId);
+        resolve(fn);
+        return;
+      }
+      if (Date.now() - startedAt >= timeoutMs) {
+        window.clearInterval(intervalId);
+        reject(new Error(NO_AD_AVAILABLE_MESSAGE));
+      }
+    }, 150);
+  });
+}
+
+/**
+ * Calls Monetag SDK show_12394698() once and resolves ONLY when the user finishes/closes the ad.
+ * Rejects with NO_AD_AVAILABLE_MESSAGE if Monetag has no ad to show or SDK fails to load.
+ */
+export async function showMonetagRewardedAd(): Promise<void> {
+  const showFn = await waitForMonetagSdk();
+  console.log('[Monetag] Calling show_12394698()');
+
+  let adPromise: Promise<unknown>;
   try {
-    const popup = window.open(url, '_blank', 'noopener,noreferrer');
-    console.log('[Adsterra] Opened Smartlink via window.open:', url);
-    return { opened: Boolean(popup), url };
+    const result = showFn();
+    if (!result || typeof (result as Promise<unknown>).then !== 'function') {
+      throw new Error(NO_AD_AVAILABLE_MESSAGE);
+    }
+    adPromise = result;
   } catch (err) {
-    console.warn('[Adsterra] Failed to open Smartlink:', err);
-    return { opened: false, url };
+    console.warn('[Monetag] show_12394698() threw synchronously:', err);
+    throw new Error(NO_AD_AVAILABLE_MESSAGE);
   }
+
+  await adPromise.catch((err) => {
+    console.warn('[Monetag] show_12394698() rejected or no ad available:', err);
+    throw new Error(NO_AD_AVAILABLE_MESSAGE);
+  });
 }

@@ -16,16 +16,13 @@ import {
   isReferActivationComplete,
 } from '../../data/defaultEarnMoneyState';
 import type { AdFlowStatus, EarnMoneyConfig, EarnMoneyState, ModalType } from '../../types/earnMoney';
-import { formatRewardDisplay } from '../../utils/adVerification';
 import { openExternalTelegramLink } from '../../utils/telegram';
 
 interface ReferViewProps {
   state: EarnMoneyState;
   config: EarnMoneyConfig;
   adFlowStatus: AdFlowStatus;
-  adWatchRemaining: number;
   onStartAd: (slotId?: number) => void;
-  onClaimAd: () => void;
   onCopyInviteLink: () => void;
   onJoinChannel: (channel: 'waincomesite' | 'premiumapps') => void;
   onVerifyActivate: () => void;
@@ -38,9 +35,7 @@ export const ReferView: React.FC<ReferViewProps> = ({
   state,
   config,
   adFlowStatus,
-  adWatchRemaining,
   onStartAd,
-  onClaimAd,
   onCopyInviteLink,
   onJoinChannel,
   onVerifyActivate,
@@ -303,26 +298,18 @@ export const ReferView: React.FC<ReferViewProps> = ({
             {minAds > 0 && (
               <button
                 type="button"
-                disabled={adFlowStatus === 'watching' || adFlowStatus === 'claiming'}
-                onClick={() => {
-                  if (adFlowStatus === 'ready_to_claim') {
-                    onClaimAd();
-                  } else {
-                    onStartAd();
-                  }
-                }}
+                disabled={adFlowStatus === 'loading' || adFlowStatus === 'claiming'}
+                onClick={() => onStartAd()}
                 className="flex w-full items-center justify-between rounded-2xl bg-[#F6F8FA] px-3.5 py-2.5 text-left transition-colors hover:bg-emerald-50/60 disabled:cursor-not-allowed disabled:opacity-75"
               >
                 <span className="flex items-center gap-2.5 text-xs font-bold text-[#111827]">
                   <Tv className="h-4 w-4 text-[#00944A]" />
                   <span>
-                    {adFlowStatus === 'watching'
-                      ? `Watching Ad... ${adWatchRemaining}`
-                      : adFlowStatus === 'ready_to_claim'
-                        ? `Claim +${formatRewardDisplay(config.perAdViewReward)} USDT`
-                        : adFlowStatus === 'claiming'
-                          ? 'Claiming Reward...'
-                          : `Watch ${minAds} Ads`}
+                    {adFlowStatus === 'loading'
+                      ? 'Loading Ad...'
+                      : adFlowStatus === 'claiming'
+                        ? 'Crediting Reward...'
+                        : `Watch ${minAds} Ads`}
                   </span>
                 </span>
                 <span className="font-mono text-xs font-extrabold text-[#00944A] tabular-nums">

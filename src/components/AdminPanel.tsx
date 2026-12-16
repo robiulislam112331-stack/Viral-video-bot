@@ -2134,7 +2134,7 @@ export const AdminPanel: React.FC = () => {
                       htmlFor="admin-adsterra-smartlink"
                       className="block text-xs font-semibold text-zinc-300 mb-1.5"
                     >
-                      Adsterra Smartlink URL
+                      Monetag Zone 12394698 (Fallback Reference URL)
                     </label>
                     <input
                       id="admin-adsterra-smartlink"
@@ -2149,7 +2149,7 @@ export const AdminPanel: React.FC = () => {
                       className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
                     />
                     <p className="mt-1 text-[11px] text-zinc-500">
-                      Opens via Telegram.WebApp.openLink() when Start is clicked, runs a 15-second watch countdown, and enables Claim.
+                      Premium Ads runs Monetag SDK show_12394698() directly and credits Reward Per Ad immediately after the ad finishes.
                     </p>
                   </div>
                 </div>

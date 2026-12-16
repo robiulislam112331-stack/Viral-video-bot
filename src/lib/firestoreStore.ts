@@ -190,10 +190,7 @@ function mergeConfigParts(
         ? a.premiumAdsEnabled
         : DEFAULT_EARNMONEY_CONFIG.premiumAdsEnabled,
     premiumAdsBudget: numOr(a.premiumAdsBudget, DEFAULT_EARNMONEY_CONFIG.premiumAdsBudget, 0),
-    perAdViewReward:
-      typeof a.adsterraSmartlink === 'string' && a.adsterraSmartlink.trim()
-        ? numOr(a.perAdViewReward, DEFAULT_EARNMONEY_CONFIG.perAdViewReward, 0)
-        : DEFAULT_EARNMONEY_CONFIG.perAdViewReward,
+    perAdViewReward: numOr(a.perAdViewReward, DEFAULT_EARNMONEY_CONFIG.perAdViewReward, 0),
     perAdClickReward: numOr(a.perAdClickReward, DEFAULT_EARNMONEY_CONFIG.perAdClickReward, 0),
     dailyAdsLimitPerUser: Math.max(
       1,
@@ -911,11 +908,7 @@ export async function addBalance(
       const adsData = adsSnap.data() as Record<string, unknown>;
       const enabled = adsData.premiumAdsEnabled !== false;
       const budget = numOr(adsData.premiumAdsBudget, 0, 0);
-      const hasMigratedToAdsterra =
-        typeof adsData.adsterraSmartlink === 'string' && adsData.adsterraSmartlink.trim().length > 0;
-      const adminViewReward = hasMigratedToAdsterra
-        ? numOr(adsData.perAdViewReward, effectiveReward, 0)
-        : effectiveReward;
+      const adminViewReward = numOr(adsData.perAdViewReward, effectiveReward, 0);
       const adminDailyLimit = Math.max(
         1,
         Math.floor(numOr(adsData.dailyAdsLimitPerUser, dailyLimit, 1))
@@ -931,7 +924,7 @@ export async function addBalance(
     if (err instanceof Error && err.message === 'Premium Ads Slot Empty') {
       throw err;
     }
-    console.warn('[Adsterra] Could not refresh ads_config/app before transaction, using current config:', err);
+    console.warn('[Monetag] Could not refresh ads_config/app before transaction, using current config:', err);
   }
 
   const safeReward = Number(Math.min(10, Math.max(0, effectiveReward)).toFixed(4));
@@ -1035,7 +1028,7 @@ export async function addBalance(
       };
     });
 
-    console.log('[Adsterra] Firestore updated (transaction committed):', {
+    console.log('[Monetag] Firestore updated (transaction committed):', {
       userId: uid,
       previousBalance: txResult.previousBalance,
       newBalance: txResult.newBalance,
@@ -1046,7 +1039,7 @@ export async function addBalance(
     // Non-blocking budget decrement & referrer progress sync
     try {
       const adsSnap = await getDocFromServer(adsRef);
-      if (adsSnap.exists() && typeof adsSnap.data().adsterraSmartlink === 'string') {
+      if (adsSnap.exists()) {
         const currBudget = numOr(adsSnap.data().premiumAdsBudget, 0, 0);
         const nextBudget = Math.max(0, Number((currBudget - txResult.creditedAmount).toFixed(4)));
         await updateDoc(adsRef, {

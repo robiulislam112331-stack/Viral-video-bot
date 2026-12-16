@@ -2,7 +2,6 @@ import React from 'react';
 import {
   ArrowRight,
   BookOpen,
-  CheckCircle2,
   ChevronRight,
   Flame,
   Headphones,
@@ -24,10 +23,8 @@ interface HomeViewProps {
   state: EarnMoneyState;
   config: EarnMoneyConfig;
   adFlowStatus: AdFlowStatus;
-  adWatchRemaining: number;
-  adReadySlotId: number | null;
+  adErrorMsg: string | null;
   onStartAd: (slotId?: number) => void;
-  onClaimAd: () => void;
   onNavigateTab: (tab: EarnMoneyTab, scrollToHistory?: boolean) => void;
   onOpenModal: (modal: ModalType) => void;
 }
@@ -36,10 +33,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   state,
   config,
   adFlowStatus,
-  adWatchRemaining,
-  adReadySlotId,
+  adErrorMsg,
   onStartAd,
-  onClaimAd,
   onNavigateTab,
   onOpenModal,
 }) => {
@@ -218,17 +213,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
               >
                 All Slots Completed
               </button>
-            ) : adFlowStatus === 'ready_to_claim' ? (
+            ) : adFlowStatus === 'loading' ? (
               <button
                 type="button"
-                onClick={onClaimAd}
-                className="mf-btn-green-3d col-span-2 flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold"
+                disabled
+                className="mf-btn-green-3d col-span-2 flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold disabled:opacity-70"
               >
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                <span>
-                  Claim +{formatRewardDisplay(config.perAdViewReward)} USDT
-                  {adReadySlotId ? ` (#${adReadySlotId})` : ''}
-                </span>
+                <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                <span>Loading Ad...</span>
               </button>
             ) : adFlowStatus === 'claiming' ? (
               <button
@@ -236,26 +228,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 disabled
                 className="mf-btn-green-3d col-span-2 flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold disabled:opacity-70"
               >
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Claiming Reward...</span>
-              </button>
-            ) : adFlowStatus === 'watching' ? (
-              <button
-                type="button"
-                disabled
-                aria-disabled="true"
-                className="col-span-2 flex min-h-[46px] cursor-not-allowed items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-xs font-extrabold text-slate-400 tabular-nums"
-              >
-                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                <span>Claim +{formatRewardDisplay(config.perAdViewReward)} USDT</span>
+                <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                <span>Crediting Reward...</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => onStartAd(nextSlot)}
-                className="mf-btn-green-3d col-span-2 flex min-h-[46px] items-center justify-center px-4 py-2.5 text-sm font-extrabold"
+                className="mf-btn-green-3d col-span-2 flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold"
               >
-                Start {nextSlot}
+                <PlayCircle className="h-4 w-4 shrink-0" />
+                <span>Watch Ad</span>
               </button>
             )}
 
@@ -268,9 +251,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </button>
           </div>
 
-          {adFlowStatus === 'watching' && (
-            <p className="mt-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-xs font-extrabold text-[#00944A] tabular-nums">
-              Watching Ad... {adWatchRemaining}
+          {adErrorMsg && (
+            <p className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-bold text-amber-800">
+              {adErrorMsg}
             </p>
           )}
         </section>

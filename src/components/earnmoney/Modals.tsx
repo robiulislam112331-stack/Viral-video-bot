@@ -179,7 +179,7 @@ export const Modals: React.FC<ModalsProps> = ({
                           <span>Done</span>
                         </>
                       ) : isNext ? (
-                        <span>Start</span>
+                        <span>Watch Ad</span>
                       ) : (
                         <>
                           <Lock className="h-2.5 w-2.5" />

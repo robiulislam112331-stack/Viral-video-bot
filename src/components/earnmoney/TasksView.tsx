@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  CheckCircle2,
   Clock,
   Flame,
   Loader2,
@@ -27,10 +26,8 @@ interface TasksViewProps {
   state: EarnMoneyState;
   config: EarnMoneyConfig;
   adFlowStatus: AdFlowStatus;
-  adWatchRemaining: number;
-  adReadySlotId: number | null;
+  adErrorMsg: string | null;
   onStartAd: (slotId?: number) => void;
-  onClaimAd: () => void;
   onOpenModal: (modal: ModalType) => void;
   onCompleteBonusTask: (task: BonusTaskItem) => void;
 }
@@ -39,10 +36,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
   state,
   config,
   adFlowStatus,
-  adWatchRemaining,
-  adReadySlotId,
+  adErrorMsg,
   onStartAd,
-  onClaimAd,
   onOpenModal,
   onCompleteBonusTask,
 }) => {
@@ -137,17 +132,14 @@ export const TasksView: React.FC<TasksViewProps> = ({
             >
               All Slots Completed
             </button>
-          ) : adFlowStatus === 'ready_to_claim' ? (
+          ) : adFlowStatus === 'loading' ? (
             <button
               type="button"
-              onClick={onClaimAd}
-              className="mf-btn-green-3d flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold sm:col-span-2"
+              disabled
+              className="mf-btn-green-3d flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold sm:col-span-2 disabled:opacity-70"
             >
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>
-                Claim +{formatRewardDisplay(config.perAdViewReward)} USDT
-                {adReadySlotId ? ` (#${adReadySlotId})` : ''}
-              </span>
+              <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+              <span>Loading Ad...</span>
             </button>
           ) : adFlowStatus === 'claiming' ? (
             <button
@@ -155,26 +147,17 @@ export const TasksView: React.FC<TasksViewProps> = ({
               disabled
               className="mf-btn-green-3d flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold sm:col-span-2 disabled:opacity-70"
             >
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Claiming Reward...</span>
-            </button>
-          ) : adFlowStatus === 'watching' ? (
-            <button
-              type="button"
-              disabled
-              aria-disabled="true"
-              className="flex min-h-[46px] cursor-not-allowed items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-xs font-extrabold text-slate-400 sm:col-span-2 tabular-nums"
-            >
               <Loader2 className="h-4 w-4 animate-spin shrink-0" />
-              <span>Claim +{formatRewardDisplay(config.perAdViewReward)} USDT</span>
+              <span>Crediting Reward...</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={() => onStartAd(nextSlot)}
-              className="mf-btn-green-3d flex min-h-[46px] items-center justify-center px-4 py-2.5 text-sm font-extrabold sm:col-span-2"
+              className="mf-btn-green-3d flex min-h-[46px] items-center justify-center gap-2 px-4 py-2.5 text-sm font-extrabold sm:col-span-2"
             >
-              Start {nextSlot}
+              <PlayCircle className="h-4 w-4 shrink-0" />
+              <span>Watch Ad</span>
             </button>
           )}
           <button
@@ -186,9 +169,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
           </button>
         </div>
 
-        {adFlowStatus === 'watching' && (
-          <p className="mt-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-xs font-extrabold text-[#00944A] tabular-nums">
-            Watching Ad... {adWatchRemaining}
+        {adErrorMsg && (
+          <p className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-bold text-amber-800">
+            {adErrorMsg}
           </p>
         )}
       </section>
