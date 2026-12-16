@@ -16,11 +16,7 @@ import {
   isReferActivationComplete,
 } from '../../data/defaultEarnMoneyState';
 import type { AdFlowStatus, EarnMoneyConfig, EarnMoneyState, ModalType } from '../../types/earnMoney';
-import {
-  formatAdCooldownTimer,
-  formatRewardDisplay,
-  NO_AD_AVAILABLE_MESSAGE,
-} from '../../utils/adVerification';
+import { formatRewardDisplay } from '../../utils/adVerification';
 import { openExternalTelegramLink } from '../../utils/telegram';
 
 interface ReferViewProps {
@@ -28,7 +24,6 @@ interface ReferViewProps {
   config: EarnMoneyConfig;
   adFlowStatus: AdFlowStatus;
   adWatchRemaining: number;
-  adCooldownRemaining: number;
   onStartAd: (slotId?: number) => void;
   onClaimAd: () => void;
   onCopyInviteLink: () => void;
@@ -44,7 +39,6 @@ export const ReferView: React.FC<ReferViewProps> = ({
   config,
   adFlowStatus,
   adWatchRemaining,
-  adCooldownRemaining,
   onStartAd,
   onClaimAd,
   onCopyInviteLink,
@@ -309,11 +303,7 @@ export const ReferView: React.FC<ReferViewProps> = ({
             {minAds > 0 && (
               <button
                 type="button"
-                disabled={
-                  adFlowStatus === 'watching' ||
-                  adFlowStatus === 'claiming' ||
-                  adCooldownRemaining > 0
-                }
+                disabled={adFlowStatus === 'watching' || adFlowStatus === 'claiming'}
                 onClick={() => {
                   if (adFlowStatus === 'ready_to_claim') {
                     onClaimAd();
@@ -332,9 +322,7 @@ export const ReferView: React.FC<ReferViewProps> = ({
                         ? `Claim +${formatRewardDisplay(config.perAdViewReward)} USDT`
                         : adFlowStatus === 'claiming'
                           ? 'Claiming Reward...'
-                          : adCooldownRemaining > 0
-                            ? `${NO_AD_AVAILABLE_MESSAGE} (${formatAdCooldownTimer(adCooldownRemaining)})`
-                            : `Watch ${minAds} Ads`}
+                          : `Watch ${minAds} Ads`}
                   </span>
                 </span>
                 <span className="font-mono text-xs font-extrabold text-[#00944A] tabular-nums">

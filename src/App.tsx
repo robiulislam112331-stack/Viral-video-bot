@@ -44,14 +44,12 @@ import type {
   ModalType,
 } from './types/earnMoney';
 import {
-  AD_COOLDOWN_SECONDS,
   AD_WATCH_SECONDS,
+  clearAdCooldown,
   formatRewardDisplay,
-  getAdCooldownRemainingSeconds,
   NO_AD_AVAILABLE_MESSAGE,
   normalizeAdsterraSmartlink,
   openAdsterraSmartlink,
-  startAdCooldown,
 } from './utils/adVerification';
 import {
   initTelegramWebApp,
@@ -139,13 +137,8 @@ const EarnMoneyApp: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<EarnMoneyTab>('home');
   const [activeModal, setActiveModal] = useState<ModalType>(null);
-  const [adFlowStatus, setAdFlowStatus] = useState<AdFlowStatus>(() =>
-    getAdCooldownRemainingSeconds() > 0 ? 'cooldown' : 'idle'
-  );
+  const [adFlowStatus, setAdFlowStatus] = useState<AdFlowStatus>('idle');
   const [adWatchRemaining, setAdWatchRemaining] = useState<number>(0);
-  const [adCooldownRemaining, setAdCooldownRemaining] = useState<number>(() =>
-    getAdCooldownRemainingSeconds()
-  );
   const [adReadySlotId, setAdReadySlotId] = useState<number | null>(null);
   const [showHomeInterstitial, setShowHomeInterstitial] = useState(false);
   const [homeAdTriggerCount, setHomeAdTriggerCount] = useState(0);
@@ -293,18 +286,8 @@ const EarnMoneyApp: React.FC = () => {
   }, [adFlowStatus]);
 
   useEffect(() => {
-    if (adFlowStatus !== 'cooldown') return;
-    const syncTimer = () => {
-      const secs = getAdCooldownRemainingSeconds();
-      setAdCooldownRemaining(secs);
-      if (secs <= 0 && !verifiedWatchTokenRef.current) {
-        setAdFlowStatus('idle');
-      }
-    };
-    syncTimer();
-    const intervalId = window.setInterval(syncTimer, 500);
-    return () => window.clearInterval(intervalId);
-  }, [adFlowStatus]);
+    clearAdCooldown();
+  }, []);
 
   useEffect(() => {
     if (activeTab === 'withdraw' && scrollHistoryQueued) {
@@ -370,19 +353,15 @@ const EarnMoneyApp: React.FC = () => {
         return;
       }
 
-      const remainingCooldown = getAdCooldownRemainingSeconds();
-      if (remainingCooldown > 0) {
-        setAdCooldownRemaining(remainingCooldown);
-        setAdFlowStatus('cooldown');
-        notify(NO_AD_AVAILABLE_MESSAGE);
-        return;
-      }
-
       const targetSlot = Math.min(
         dailyLimit,
         Math.max(1, slotId ?? latestState.nextSlotNumber ?? (latestState.dailyAdsCompleted || 0) + 1)
       );
       const smartlinkUrl = normalizeAdsterraSmartlink(latestConfig.adsterraSmartlink);
+      if (!smartlinkUrl) {
+        notify(NO_AD_AVAILABLE_MESSAGE);
+        return;
+      }
 
       console.log('[Adsterra] Ad started (Start clicked): opening Smartlink', {
         userId: latestState.userId,
@@ -501,9 +480,8 @@ const EarnMoneyApp: React.FC = () => {
       watchTargetSlotRef.current = null;
       setAdReadySlotId(null);
       setAdWatchRemaining(0);
-      startAdCooldown(AD_COOLDOWN_SECONDS);
-      setAdCooldownRemaining(AD_COOLDOWN_SECONDS);
-      setAdFlowStatus('cooldown');
+      clearAdCooldown();
+      setAdFlowStatus('idle');
       notify(`Reward Added! +${formatRewardDisplay(txResult.creditedAmount)} USDT`);
     } catch (err) {
       console.error('[Adsterra] Firestore addBalance transaction failed:', err);
@@ -919,7 +897,6 @@ const EarnMoneyApp: React.FC = () => {
             config={config}
             adFlowStatus={adFlowStatus}
             adWatchRemaining={adWatchRemaining}
-            adCooldownRemaining={adCooldownRemaining}
             adReadySlotId={adReadySlotId}
             onStartAd={handleStartAd}
             onClaimAd={handleClaimAd}
@@ -934,7 +911,6 @@ const EarnMoneyApp: React.FC = () => {
             config={config}
             adFlowStatus={adFlowStatus}
             adWatchRemaining={adWatchRemaining}
-            adCooldownRemaining={adCooldownRemaining}
             adReadySlotId={adReadySlotId}
             onStartAd={handleStartAd}
             onClaimAd={handleClaimAd}
@@ -949,7 +925,6 @@ const EarnMoneyApp: React.FC = () => {
             config={config}
             adFlowStatus={adFlowStatus}
             adWatchRemaining={adWatchRemaining}
-            adCooldownRemaining={adCooldownRemaining}
             onStartAd={handleStartAd}
             onClaimAd={handleClaimAd}
             onCopyInviteLink={handleCopyInviteLink}

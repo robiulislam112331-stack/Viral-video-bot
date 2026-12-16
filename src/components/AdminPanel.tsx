@@ -2149,7 +2149,7 @@ export const AdminPanel: React.FC = () => {
                       className="admin-input w-full px-3.5 py-2.5 rounded-xl font-mono text-xs"
                     />
                     <p className="mt-1 text-[11px] text-zinc-500">
-                      Opens via Telegram.WebApp.openLink() when Start is clicked, runs a 15-second watch countdown, enables Claim, and enforces a 30-second cooldown after Claim.
+                      Opens via Telegram.WebApp.openLink() when Start is clicked, runs a 15-second watch countdown, and enables Claim.
                     </p>
                   </div>
                 </div>

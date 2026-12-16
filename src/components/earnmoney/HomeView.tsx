@@ -4,7 +4,6 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronRight,
-  Clock,
   Flame,
   Headphones,
   History,
@@ -19,18 +18,13 @@ import type {
   EarnMoneyTab,
   ModalType,
 } from '../../types/earnMoney';
-import {
-  formatAdCooldownTimer,
-  formatRewardDisplay,
-  NO_AD_AVAILABLE_MESSAGE,
-} from '../../utils/adVerification';
+import { formatRewardDisplay } from '../../utils/adVerification';
 
 interface HomeViewProps {
   state: EarnMoneyState;
   config: EarnMoneyConfig;
   adFlowStatus: AdFlowStatus;
   adWatchRemaining: number;
-  adCooldownRemaining: number;
   adReadySlotId: number | null;
   onStartAd: (slotId?: number) => void;
   onClaimAd: () => void;
@@ -43,7 +37,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   config,
   adFlowStatus,
   adWatchRemaining,
-  adCooldownRemaining,
   adReadySlotId,
   onStartAd,
   onClaimAd,
@@ -60,7 +53,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const dailyCeiling = Number((dailyTotal * (Number(config.perAdViewReward) || 0)).toFixed(4));
   const progressPct = Math.min(100, Math.round((completedCount / dailyTotal) * 100));
   const adsSlotEmpty = !config.premiumAdsEnabled || config.premiumAdsBudget <= 0;
-  const inCooldown = adFlowStatus === 'cooldown' || adCooldownRemaining > 0;
 
   const listItems: {
     id: string;
@@ -257,15 +249,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
                 <span>Claim +{formatRewardDisplay(config.perAdViewReward)} USDT</span>
               </button>
-            ) : inCooldown ? (
-              <button
-                type="button"
-                disabled
-                className="col-span-2 flex min-h-[46px] cursor-not-allowed items-center justify-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-extrabold text-amber-800 tabular-nums"
-              >
-                <Clock className="h-3.5 w-3.5 shrink-0" />
-                <span>Wait {formatAdCooldownTimer(adCooldownRemaining)}</span>
-              </button>
             ) : (
               <button
                 type="button"
@@ -288,12 +271,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {adFlowStatus === 'watching' && (
             <p className="mt-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-xs font-extrabold text-[#00944A] tabular-nums">
               Watching Ad... {adWatchRemaining}
-            </p>
-          )}
-
-          {inCooldown && (
-            <p className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-bold text-amber-800">
-              {NO_AD_AVAILABLE_MESSAGE} ({formatAdCooldownTimer(adCooldownRemaining)})
             </p>
           )}
         </section>

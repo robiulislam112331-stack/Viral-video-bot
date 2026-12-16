@@ -114,7 +114,7 @@ export const DEFAULT_EARNMONEY_CONFIG: EarnMoneyConfig = {
   // 2. Premium Ads Slot Settings
   premiumAdsEnabled: true,
   premiumAdsBudget: 100,
-  perAdViewReward: 0.4,
+  perAdViewReward: 0.01,
   perAdClickReward: 0,
   dailyAdsLimitPerUser: 100,
   adsSlotPriceForAdvertiser: 5,
@@ -229,7 +229,7 @@ export function createInitialEarnMoneyState(
   config: EarnMoneyConfig = DEFAULT_EARNMONEY_CONFIG
 ): EarnMoneyState {
   const dailyTotal = Math.max(1, Number(config.dailyAdsLimitPerUser) || DEFAULT_EARNMONEY_CONFIG.dailyAdsLimitPerUser);
-  const ceiling = Number((dailyTotal * (config.perAdViewReward || 0.4)).toFixed(4));
+  const ceiling = Number((dailyTotal * (config.perAdViewReward || 0.01)).toFixed(4));
   const instantRefer =
     config.referMinAdsWatched === 0 &&
     config.referMinChannelsJoined === 0 &&
